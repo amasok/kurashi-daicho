@@ -113,7 +113,10 @@ describe('入力', () => {
     ['1,234,567', 1_234_567],
     ['９９９', 999],
   ])('%s 円', (amount, expected) => {
-    expect(toBalance({ on: '2026-12-29', amount }, TODAY)).toEqual({ on: TODAY, amount: expected });
+    expect(toBalance({ on: '2026-12-29', amount }, TODAY, 'jpy')).toEqual({
+      on: TODAY,
+      amount: expected,
+    });
   });
 
   it.each([
@@ -124,7 +127,7 @@ describe('入力', () => {
     [{ on: '2026-12-30' }, 'on'],
     [{ on: '' }, 'on'],
   ])('%j は断る', (part, field) => {
-    expect(toBalance({ on: '2026-12-29', amount: '1', ...part }, TODAY)).toBe(field);
+    expect(toBalance({ on: '2026-12-29', amount: '1', ...part }, TODAY, 'jpy')).toBe(field);
   });
 });
 
@@ -171,7 +174,9 @@ describe('登録して、入れ直す', () => {
     const { id, product } = only();
     const [seen] = product.balances ?? [];
     if (!seen) throw new Error('残高がない');
-    expect(await library.entries.editBalance(id, seen, { on: TODAY, amount: 200 })).toBeNull();
+    expect(
+      await library.entries.editBalance(id, seen, { on: TODAY, amount: 200 }, 'jpy'),
+    ).toBeNull();
     expect(await library.entries.removeBalance(id, seen)).toBe('changed');
     expect(only().product.balances?.map(({ amount }) => amount)).toEqual([200]);
   });

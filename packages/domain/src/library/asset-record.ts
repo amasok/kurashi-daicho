@@ -163,23 +163,24 @@ export const canChangeType = (
 
 type Amounts = Pick<
   Product,
-  'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'tradeSums'
+  'lots' | 'quotes' | 'balances' | 'dividends' | 'dividendLog' | 'trades' | 'tradeSums'
 >;
 
 /** 通貨で意味の変わる数が、1 つでも入っているか */
 const hasAmounts = ({
   lots = [],
   quotes = [],
+  balances = [],
   dividends = [],
   dividendLog = [],
   trades = [],
   tradeSums = [],
 }: Amounts): boolean =>
   lots.some(({ cost }) => cost !== undefined) ||
-  [quotes, dividends, dividendLog, trades, tradeSums].some((list) => list.length > 0);
+  [quotes, balances, dividends, dividendLog, trades, tradeSums].some((list) => list.length > 0);
 
 /**
- * 通貨を替えられるか。買値・値段・配当・売買が 1 つでもあれば、円の数をドルと読むことになるので、替えられない。
+ * 通貨を替えられるか。買値・値段・残高・配当・売買が 1 つでもあれば、円の数をドルと読むことになるので、替えられない。
  * 数だけの持ち分は、替えても意味が変わらない
  */
 export const canChangeCurrency = (
@@ -204,7 +205,7 @@ export function withAsset(
   }
   const holder = lineOf(input.holder);
   if (!fits(holder, MAX_ASSET_TEXT_LENGTH, before?.holder)) return 'invalid';
-  // 現金・預金は、だれのものかだけを持つ
+  // 現金・預金は、だれのものかと、残高の通貨だけを持つ
   if (isCash({ type }) ? texts.some(([, text]) => text !== '') : holder !== '') return 'invalid';
   const currency = takesCurrency(input)
     ? (input.currency ?? currencyOf(before))

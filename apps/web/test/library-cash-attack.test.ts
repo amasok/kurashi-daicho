@@ -121,10 +121,12 @@ describe('2 台でオフラインのまま残高を入れる', () => {
     const { id } = only(first);
 
     server.offline = true;
-    expect(await first.entries.addBalance(id, { on: day('2026-12-01'), amount: 100 })).toBeNull();
+    expect(
+      await first.entries.addBalance(id, { on: day('2026-12-01'), amount: 100 }, 'jpy'),
+    ).toBeNull();
     expect(only(first).product).toMatchObject({ format: 5 });
-    await first.entries.addBalance(id, { on: day('2026-12-02'), amount: 200 });
-    await second.entries.addBalance(id, { on: day('2026-12-03'), amount: 300 });
+    await first.entries.addBalance(id, { on: day('2026-12-02'), amount: 200 }, 'jpy');
+    await second.entries.addBalance(id, { on: day('2026-12-03'), amount: 300 }, 'jpy');
     server.offline = false;
     for (const library of [first, second, first, second]) await library.sync({ resend: true });
 

@@ -4,7 +4,7 @@ import type { Lot, Product, Trade } from './product.ts';
 /**
  * 通貨の違う額を外し、数だけを残す。円の数をドルと、ドルの数を円と読まないために、まとめる前に使う
  * (docs/assets.md の「重なりと大きさ」)
- * @param base 使うほうの通貨の、元の記録。渡すと、元からある持ち分・売買・値段・配当は、そのときのものに戻す
+ * @param base 使うほうの通貨の、元の記録。渡すと、元からある持ち分・売買・値段・残高・配当は、そのときのものに戻す
  */
 export function withoutAmounts(product: Product, base?: Product): Product {
   const { lots = [], trades = [], tradeSums = [], tradeFolded = [] } = product;
@@ -34,6 +34,7 @@ export function withoutAmounts(product: Product, base?: Product): Product {
         .map((entry) => without(entry, ['price', 'usdSen'])),
     ],
     quotes: base?.quotes ?? [],
+    balances: base?.balances ?? [],
     dividends: base?.dividends ?? [],
     dividendLog: base?.dividendLog ?? [],
     // 直した配当の予定は、額なので残さない

@@ -1156,15 +1156,15 @@ function withReadableSums(product: Product): Product {
   return { ...product, tradeSums: sums, ...(entries && { tradeFolded: entries }) };
 }
 
-/** 片方が銘柄の種類か通貨を替え、もう片方が、それとは数の意味が違う持ち分か値段か配当か、当てはまらない優待を入れた */
+/** 片方が銘柄の種類か通貨を替え、もう片方が、それとは数の意味が違う持ち分か値段か残高か配当か、当てはまらない優待を入れた */
 function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
   if (base === UNKNOWN) return false;
   const isMixed = (changed: Product, other: Product) =>
     changed.asset !== undefined &&
     (changed.asset.type !== base.asset?.type || changed.asset.currency !== base.asset.currency) &&
-    (['lots', 'trades', 'quotes', 'dividends', 'dividendLog', 'benefits'] as const).some(
-      (name) => !isEqual(other[name], base[name]),
-    ) &&
+    (
+      ['lots', 'trades', 'quotes', 'balances', 'dividends', 'dividendLog', 'benefits'] as const
+    ).some((name) => !isEqual(other[name], base[name])) &&
     !(
       canChangeType(other, changed.asset.type) &&
       canChangeCurrency(other, currencyOf(changed.asset) ?? 'jpy')

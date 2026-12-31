@@ -118,3 +118,72 @@ test('お金の合計と内訳に入り、図から外せる。古い残高は�
   await expect(main(page)).not.toContainText('貯金');
   await sent(page);
 });
+
+const DOLLARS: Product = {
+  ...{ format: 5, kind: 'asset', name: 'ドルの貯金', warranties: [], documents: [] },
+  ...{ editedAt: 1, asset: { type: 'cash', holder: 'みお', currency: 'usd' } },
+  balances: [
+    { on: daysAgo(40), amount: 1000.1, checkedAt: 1 },
+    { on: daysAgo(9), amount: 1250.25, checkedAt: Date.now() - 9 * 24 * 60 * 60_000 },
+  ],
+};
+
+test('ドルの口座は、ドルと円の両方が出て、合計には円で入る。隠すと、どちらも出ない', async ({
+  page,
+}) => {
+  const { recoveryKey } = await signUp(page, 'e2e-492@example.com');
+  await putProducts(page, recoveryKey, [STOCK, SAVINGS, DOLLARS]);
+  await page.reload();
+  await tab(page, '一覧').click();
+  await startNew(page, '資産');
+  await page.getByRole('radio', { name: '現金・預金', exact: true }).check();
+  await expect(page.getByRole('radio', { name: '円', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: 'ドル', exact: true }).check();
+  await fill(page, { 口座の名前: '旅行のドル', '残高（ドル）': '100.50' });
+  await expect(main(page)).toContainText(/約\s*[\d,]+円/);
+  await expect(main(page)).toContainText('欧州中央銀行');
+  await look(page, '04-new-dollar');
+  await fill(page, { '残高（ドル）': '1.005' });
+  await pressReady(page, '保存する');
+  await expect(page.getByRole('alert').getByText(/小数 2 桁までのドル/)).toBeVisible();
+  await fill(page, { '残高（ドル）': '100.50' });
+  await pressReady(page, '保存する');
+  await expect(title(page, '旅行のドル')).toBeVisible();
+  await expect(totals(page)).toContainText('100.50ドル');
+  await expect(totals(page)).toContainText(/約\s*[\d,]+円/);
+  await sent(page);
+  // 残高を入れた後は、通貨を替えられない
+  await button(page, '編集').click();
+  await expect(main(page)).toContainText('通貨は替えられません');
+  await expect(page.getByRole('radio', { name: '円', exact: true })).toHaveCount(0);
+  await button(page, '戻る').click();
+
+  await tab(page, '一覧').click();
+  await row(page, 'ドルの貯金').click();
+  await expect(totals(page)).toContainText('1,250.25ドル');
+  await expect(totals(page)).toContainText('+250.15ドル');
+  await expect(section(page, '残高')).toContainText('残高の移り変わり（ドル）');
+  await look(page, '05-detail-dollar');
+  await page.getByRole('link', { name: '残高を入れる' }).first().click();
+  await fill(page, { '残高（ドル）': '1300.35' });
+  await expect(main(page)).toContainText('+50.10ドル');
+  await look(page, '06-balance-dollar');
+  await pressReady(page, '保存する');
+  await expect(totals(page)).toContainText('1,300.35ドル');
+  await sent(page);
+
+  await tab(page, 'お金').click();
+  const item = page.locator('.items').getByRole('link', { name: 'ドルの貯金' });
+  await expect(item).toContainText('1,300.35ドル');
+  await expect(item).toContainText(/[\d,]+円/);
+  await look(page, '07-money-dollar');
+  await page.evaluate(() => {
+    localStorage.setItem('torisetsu-hide-amounts', '1');
+  });
+  await page.reload();
+  await expect(item).toContainText('•••ドル');
+  await expect(main(page)).not.toContainText('1,300');
+  await item.click();
+  await expect(totals(page)).toContainText('•••ドル');
+  await expect(main(page)).not.toContainText(/1,300|1,250|50\.10/);
+});

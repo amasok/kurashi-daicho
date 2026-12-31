@@ -44,16 +44,20 @@ const SOURCE = '欧州中央銀行の参照レートから計算した値';
 export function RateNote({
   rate,
   today,
+  left = 0,
   children,
 }: {
   rate: UsdRate | undefined;
+  /** レートがないので、合計に入れていないものの数 */
+  left?: number;
   today: CalendarDate;
   children?: React.ReactNode;
 }) {
   if (!rate) {
     return (
       <p className="aside">
-        ドル円のレートを読めなかったので、ドル建てのものは、円の額に入れていません。
+        ドル円のレートを読めなかったので、ドル建てのもの
+        {left > 0 && ` ${String(left)} つ`}は、円の額に入れていません。
       </p>
     );
   }

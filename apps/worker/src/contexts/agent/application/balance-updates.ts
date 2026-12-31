@@ -1,7 +1,10 @@
 import {
   type Balance,
   balanceChange,
+  balanceDifference,
   type CalendarDate,
+  currencyOf,
+  isDollar,
   latestBalance,
   needsBalance,
   type Product,
@@ -9,8 +12,8 @@ import {
   type StaleItem,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
-import { type AssetRefusal, assetProblemOr, isJustChecked } from './assets.ts';
-import { type GivenBalance, shownBalance } from './balances.ts';
+import { type AssetRefusal, assetProblemOr, currencyProblem, isJustChecked } from './assets.ts';
+import type { GivenBalance } from './balances.ts';
 
 // 現金・預金の残高を、古くなったら返し、入れる (docs/assets.md の「現金・預金」)
 
@@ -23,7 +26,7 @@ interface StaleBalance {
   readonly nickname?: string | undefined;
   readonly type: 'cash';
   readonly holder?: string | undefined;
-  readonly currency: 'jpy';
+  readonly currency: Currency | undefined;
   /** 前の残高の日。調べる間に外へ出さないように、額は返さない */
   readonly lastOn?: string | undefined;
   readonly stale: readonly StaleName[];
@@ -42,15 +45,25 @@ export function shownStaleBalance(
   const { name, nickname, asset } = product;
   const lastOn = latestBalance(product, today)?.on;
   const place = { id, name, nickname, type: 'cash', holder: asset?.holder } as const;
-  return [{ ...place, currency: 'jpy', lastOn, stale: ['balance'] }];
+  return [{ ...place, currency: currencyOf(asset), lastOn, stale: ['balance'] }];
 }
 
-/** 入れた残高と、前の残高との差。前の残高がなければ、差もない */
+/** 入れた残高と、前の残高との差。どれも口座の通貨の額。前の残高がなければ、差もない */
 export interface EnteredBalance {
   readonly amount: number;
   readonly on: string;
   readonly previous?: { readonly amount: number; readonly on: string };
   readonly change?: number;
+  /** ドルの口座だけ */
+  readonly currency?: 'usd';
+}
+
+/** 日付を比べた、いまの残高 */
+export interface LastBalance {
+  readonly amount: number;
+  readonly on: string;
+  /** ドルの口座だけ */
+  readonly currency?: 'usd';
 }
 
 /**
@@ -62,7 +75,7 @@ export function withGivenBalance(
   {
     balance: amount,
     balanceOn,
-    currency = 'jpy',
+    currency,
   }: GivenBalance & { readonly currency?: Currency | undefined },
   today: CalendarDate,
   at: number,
@@ -70,10 +83,12 @@ export function withGivenBalance(
   | { readonly after: Product; readonly balance: EnteredBalance }
   | {
       readonly refusal: AssetRefusal | 'older-balance';
-      readonly lastBalance?: ReturnType<typeof shownBalance>;
+      readonly lastBalance?: LastBalance;
     } {
   if (amount === undefined || balanceOn === undefined) return { refusal: 'only-balance' };
-  if (currency !== 'jpy') return { refusal: 'wrong-currency-jpy' };
+  const wrong = currencyProblem(product, currency, true);
+  if (wrong) return { refusal: wrong };
+  const unit = isDollar(product.asset) ? ({ currency: 'usd' } as const) : {};
   const on = balanceOn as CalendarDate;
   if (on > today) return { refusal: 'future-date' };
   const last = latestBalance(product, today);
@@ -81,11 +96,12 @@ export function withGivenBalance(
     ...{ amount, on },
     ...(previous && {
       previous: { amount: previous.amount, on: previous.on },
-      change: amount - previous.amount,
+      change: balanceDifference(amount, previous.amount),
     }),
+    ...unit,
   });
   if (last && on < last.on) {
-    return { refusal: 'older-balance', lastBalance: shownBalance(product, today) };
+    return { refusal: 'older-balance', lastBalance: { amount: last.amount, on: last.on, ...unit } };
   }
   if (last?.on === on && last.amount === amount && isJustChecked(last.checkedAt, at)) {
     // 応答だけが失われて送り直されたときも、差で間違いに気づけるように、その前の残高と比べる

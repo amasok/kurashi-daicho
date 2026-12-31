@@ -28,6 +28,7 @@ import {
   type CalendarDate,
   type CareProblem,
   type CareRecord,
+  currencyOf,
   type CareRecordInput,
   type CareTaskInput,
   type DatedPrice,
@@ -123,6 +124,7 @@ import {
   documentsInUse,
   linksOf,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type SeenDividends, seenDividends } from './dividend-input.ts';
 import { type AskedDate, askedDates, type SeenPlan, seenPlan } from './plan-input.ts';
@@ -271,6 +273,17 @@ export function createEntries({
     amend(productId, (product) =>
       isEqual(itemValue(product, balanceKey(seen)).value, seen) ? decide(product) : 'changed',
     );
+
+  /** 打っている間に、ほかの端末で口座の通貨が替わっていれば、円の数をドルとして入れない */
+  const enterBalance = (
+    product: Product,
+    balance: Pick<Balance, 'on' | 'amount'>,
+    currency: Currency,
+    before?: CalendarDate,
+  ): Product | WriteProblem =>
+    currencyOf(product.asset) === currency
+      ? balanceResult(setBalance(product, balance, now(), before))
+      : 'changed';
 
   /** 見せていた、値段を待っている日から変わっていなければ変える */
   const changeAsked = (
@@ -656,16 +669,20 @@ export function createEntries({
       ),
 
     /** 現金・預金の残高を入れる。同じ日のものがあれば、置き換える */
-    addBalance: (productId: string, balance: Pick<Balance, 'on' | 'amount'>): Result =>
-      amend(productId, (product) => balanceResult(setBalance(product, balance, now()))),
+    addBalance: (
+      productId: string,
+      balance: Pick<Balance, 'on' | 'amount'>,
+      currency: Currency,
+    ): Result => amend(productId, (product) => enterBalance(product, balance, currency)),
 
     editBalance: (
       productId: string,
       seen: Balance,
       balance: Pick<Balance, 'on' | 'amount'>,
+      currency: Currency,
     ): Result =>
       changeBalance(productId, seen, (product) =>
-        balanceResult(setBalance(product, balance, now(), seen.on)),
+        enterBalance(product, balance, currency, seen.on),
       ),
 
     removeBalance: (productId: string, seen: Balance): Result =>

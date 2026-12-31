@@ -2,6 +2,7 @@ import {
   type AgentMark,
   type Conflict,
   currencyOf,
+  isCash,
   deleterOf,
   editorOf,
   isEqual,
@@ -225,7 +226,9 @@ export function OverlapPicker({
           {conflict.item === 'asset' &&
             currencyOf(conflict.mine) !== currencyOf(conflict.theirs) && (
               <p className="note">
-                円とドルが違います。選ばなかったほうの通貨で入れた額は消えます。数は残ります。
+                {isCash(conflict.mine)
+                  ? '円とドルが違います。選ばなかったほうの通貨で入れた残高は消えます。'
+                  : '円とドルが違います。選ばなかったほうの通貨で入れた額は消えます。数は残ります。'}
               </p>
             )}
           {conflict.item === 'asset' && isOtherCoinUnit(conflict.mine, conflict.theirs) && (

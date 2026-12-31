@@ -15,6 +15,7 @@ import {
   type AssetGroup,
   type AssetRow,
   type AssetWay,
+  countWithoutYen,
   groupAssets,
   heldText,
   isInDollars,
@@ -70,6 +71,7 @@ import { yieldText } from './yield-text.ts';
 const SPACE = '\u3000';
 
 const NO_BALANCE = '残高がまだです';
+const NO_YEN = '円はまだです';
 
 const NOTES: Partial<Record<AssetWay, string>> = {
   account: '金は、証券口座の代わりに保管場所で分けます。',
@@ -140,6 +142,7 @@ export function AssetMoney({
     [entries, vaults, today, now, rates, balances],
   );
   const { rows, total, dollar } = list;
+  const withoutYen = countWithoutYen(rows);
   const groups = useMemo(
     () => groupAssets(list, way, options, hidden),
     [list, way, options, hidden],
@@ -190,6 +193,7 @@ export function AssetMoney({
       {complete && hasLots && (
         <AssetFigures
           total={total}
+          {...(withoutYen > 0 && { blank: NO_YEN })}
           label={totalLabel(options, chosen, isNarrowed ? { narrowing, count: rows.length } : null)}
         >
           {hasDividends && (
@@ -224,7 +228,7 @@ export function AssetMoney({
               Link={navigation.Link}
             />
             {dollar && (
-              <RateNote rate={dollar.rate} today={today}>
+              <RateNote rate={dollar.rate} today={today} left={withoutYen}>
                 {hasYields && '利回りは、いまのレートで計算しています。'}
               </RateNote>
             )}
@@ -501,6 +505,7 @@ function totalLabel(
 function Group({ group: { name, value, share, unvalued, holdings } }: { group: AssetGroup }) {
   const hidden = useAmountsHidden();
   const holdsCash = holdings.every(({ entry }) => isCash(entry.product.asset));
+  const lacksYen = countWithoutYen(holdings) > 0;
   return (
     <li>
       <div className="breakdown-row">
@@ -508,7 +513,9 @@ function Group({ group: { name, value, share, unvalued, holdings } }: { group: A
         <span className="whole">
           <strong>
             {value === undefined ? (
-              holdsCash ? (
+              lacksYen ? (
+                NO_YEN
+              ) : holdsCash ? (
                 NO_BALANCE
               ) : (
                 '値段がまだです'
@@ -576,10 +583,10 @@ function Row({
             <strong>
               {value !== undefined ? (
                 <Amount value={value} />
+              ) : dollars?.value !== undefined ? (
+                NO_YEN
               ) : holdsCash ? (
                 NO_BALANCE
-              ) : dollars?.value !== undefined ? (
-                '円はまだです'
               ) : lots.every(({ quantity }) => quantity === undefined) ? (
                 '出せません'
               ) : (

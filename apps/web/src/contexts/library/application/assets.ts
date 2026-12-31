@@ -5,6 +5,7 @@ import {
   assetTotal,
   type Balance,
   type CalendarDate,
+  dollarAmountInYen,
   dollarTotal,
   type HeldLot,
   heldLots,
@@ -236,7 +237,9 @@ export function listAssets(
       const price = assetPriceOf(product, today);
       const balance = latestBalance(product, today);
       const figures = lots.map((lot) =>
-        isCash(product.asset) ? cashFigures(balance) : lotFigures(product, lot, price, rate?.sen),
+        isCash(product.asset)
+          ? cashFigures(product.asset, balance, rate?.sen)
+          : lotFigures(product, lot, price, rate?.sen),
       );
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
       const estimated = estimatedIn(counted, lots, figures);
@@ -263,18 +266,36 @@ export function listAssets(
     today,
     oldest: used.sort().at(0),
     oldestBalance: found
-      .flatMap(({ balance }) => (balance ? [balance.on] : []))
+      .flatMap(({ row, balance }) => (balance && row.total.value !== undefined ? [balance.on] : []))
       .sort()
       .at(0),
     dollar: found.some(({ row }) => row.dollars) ? { rate } : undefined,
   };
 }
 
-const cashFigures = (balance: Balance | undefined): LotFigures => ({
-  value: balance?.amount,
-  cost: undefined,
-  isCash: true,
-});
+/** @param usdSen いまの、1 ドルの銭。ドルの口座だけに使い、なければ円の額は出さない */
+function cashFigures(
+  asset: Asset | undefined,
+  balance: Balance | undefined,
+  usdSen: number | undefined,
+): LotFigures {
+  const plain = { cost: undefined, isCash: true };
+  if (!isDollar(asset)) return { ...plain, value: balance?.amount };
+  const cents = balance && Math.round(balance.amount * 100);
+  return {
+    ...plain,
+    value: balance && dollarAmountInYen(balance.amount, usdSen),
+    dollars: { value: cents, cost: undefined, costNow: undefined },
+  };
+}
+
+/** ドルの額は分かるのに、レートがなくて、円の額に入れていない銘柄と口座の数 */
+export const countWithoutYen = (
+  rows: readonly { readonly figures: readonly LotFigures[] }[],
+): number =>
+  rows.filter(({ figures }) =>
+    figures.some(({ value, dollars }) => value === undefined && dollars?.value !== undefined),
+  ).length;
 
 /** 現金・預金を除いた一覧。割合の元も、除いた分だけにする */
 export function withoutCash(list: AssetList): AssetList {

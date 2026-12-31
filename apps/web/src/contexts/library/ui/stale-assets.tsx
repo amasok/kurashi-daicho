@@ -1,5 +1,5 @@
 import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
-import { priceTitle } from '../application/asset-input.ts';
+import { currencyIn, priceTitle } from '../application/asset-input.ts';
 import { staleAssets, staleBalances, staleRates } from '../application/assets.ts';
 import { askedAssets } from '../application/plan-input.ts';
 import { rateText } from '../application/price.ts';
@@ -77,7 +77,11 @@ export function StaleAssetsScreen({
                         ].join('\u3000')}
                         {last && (
                           <>
-                            {'\u3000'}前は <Amount value={last.balance.amount} />
+                            {'\u3000'}前は{' '}
+                            <Amount
+                              value={last.balance.amount}
+                              currency={currencyIn(product.asset)}
+                            />
                           </>
                         )}
                       </span>

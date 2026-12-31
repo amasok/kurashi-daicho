@@ -200,6 +200,7 @@ export {
 } from './asset.ts';
 export {
   balanceChange,
+  balanceDifference,
   type BalanceProblem,
   balancesOf,
   isBalance,

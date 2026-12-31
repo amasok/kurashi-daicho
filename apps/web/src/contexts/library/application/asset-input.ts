@@ -227,7 +227,9 @@ export const toBondRate = (text: string): number | undefined => {
 
 /** 種類に合わない欄は、画面に出さない。前から入っていれば残す */
 export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => {
-  if (isCash(fields)) return { type: fields.type, holder: fields.holder };
+  if (isCash(fields)) {
+    return { type: fields.type, holder: fields.holder, currency: fields.currency };
+  }
   const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
   return {
     type: fields.type,

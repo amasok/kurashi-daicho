@@ -196,7 +196,7 @@ describe('足す・直す', () => {
       adding({}, { links: [{ type: 'other', name: '普通 1234567', url: 'https://example.com/' }] }),
       '口座番号',
     ],
-    [adding({ currency: 'usd' }), '組み合わせが違います'],
+    [adding({ currency: 'usd', sector: '銀行' }), '組み合わせが違います'],
     [adding({ sector: '銀行' }), '組み合わせが違います'],
     [adding({}, { lots: [{ quantity: 1 }] }), '組み合わせが違います'],
     [

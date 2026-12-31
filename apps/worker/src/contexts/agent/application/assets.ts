@@ -225,7 +225,7 @@ const totalOf = (
 export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
-  if (isCash(asset)) return cashSummary(product, today);
+  if (isCash(asset)) return cashSummary(product, today, rate);
   const { type, code, highDividend } = asset;
   return {
     asset: {
@@ -240,7 +240,7 @@ export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: Us
 export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
-  if (isCash(asset)) return cashOf(product, today);
+  if (isCash(asset)) return cashOf(product, today, rate);
   const { type, code, sector, region, purity, highDividend, payoutRatio, profile } = asset;
   const isUsd = isDollar(asset);
   const figures = figuresOf(product, today, rate);

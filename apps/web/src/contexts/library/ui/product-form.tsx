@@ -21,6 +21,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   assetNamesIn,
+  currencyIn,
   enteredAsset,
   isRetailBond,
   type LotFields,
@@ -99,7 +100,7 @@ import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './missing.tsx';
-import { BALANCE_MISTAKES, BalanceInputs } from './balance-form.tsx';
+import { BalanceInputs, balanceMistakes } from './balance-form.tsx';
 import type { BalanceFields } from '../application/balance-input.ts';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
@@ -557,6 +558,8 @@ function Form({
             <BalanceInputs
               value={input.first.balance}
               field={(name) => field(`balance ${name}`)}
+              currency={currencyIn(input.asset)}
+              today={today}
               latest={today}
               onChange={(part) => {
                 setInput(({ first, ...before }) => ({
@@ -850,7 +853,9 @@ function Form({
                           .problem ?? 'broken'
                       ]
                     : mistake.startsWith('balance ')
-                      ? BALANCE_MISTAKES[mistake.slice('balance '.length) as keyof BalanceFields]
+                      ? balanceMistakes(currencyIn(input.asset))[
+                          mistake.slice('balance '.length) as keyof BalanceFields
+                        ]
                       : mistake.startsWith('lot ')
                         ? lotMistakes(enteredAsset(input.asset))[
                             mistake.slice('lot '.length) as keyof LotFields

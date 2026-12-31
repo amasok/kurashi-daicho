@@ -610,9 +610,17 @@ const assetSchemas = {
   ),
 };
 const BALANCE = (name: string) =>
-  `${name} は、0 から ${String(MAX_BALANCE)} までの整数 (円) にしてください`;
-/** 残高がないこともあるので、0 円も受ける */
-const balanceOf = (name: string) => z.number(BALANCE(name)).refine(isBalance, BALANCE(name));
+  `${name} は、0 から ${String(MAX_BALANCE)} までの数にしてください。円なら整数、ドルの口座なら小数 2 桁までで、currency に usd を付けます`;
+/** 残高がないこともあるので、0 も受ける。円なら整数かは、`currency` と一緒に `isBalanceIn` で確かめる */
+const balanceOf = (name: string) =>
+  z.number(BALANCE(name)).refine((amount) => isBalance(amount, 'usd'), BALANCE(name));
+const isBalanceIn = ({
+  balance,
+  currency = 'jpy',
+}: {
+  balance?: number | undefined;
+  currency?: Currency | undefined;
+}): boolean => balance === undefined || isBalance(balance, currency);
 const WRAPPER = `lots の wrapper は ${WRAPPERS.join('・')} のどれかにしてください`;
 const SPLIT =
   'lots の split は on・weight・quantity・into・shop・fee だけで書き、on・weight・quantity は必ず渡してください';
@@ -976,7 +984,7 @@ export const addProductArgumentsSchema = z.strictObject(
             .enum(CURRENCIES, CURRENCY)
             .optional()
             .describe(
-              '値段・買値・配当を記録する通貨。米国の市場でドルで買った stock-foreign と etf だけ usd にし、額はどれもドルのまま渡す。渡さなければ円 (jpy)。値段か買値を入れた後は変えられない',
+              '値段・買値・配当を記録する通貨。米国の市場でドルで買った stock-foreign と etf か、ドルで持つ cash だけ usd にし、額はどれもドルのまま渡す。渡さなければ円 (jpy)。値段か買値か残高を入れた後は変えられない',
             ),
           cheapCoin: z
             .boolean('asset の cheapCoin は true か false にしてください')
@@ -994,7 +1002,9 @@ export const addProductArgumentsSchema = z.strictObject(
           holder: assetSchemas.holder.optional(),
           balance: balanceOf('asset の balance')
             .optional()
-            .describe('現金・預金 (cash) だけ。残高 (円)。株などの評価額を含む合計を入れない'),
+            .describe(
+              '現金・預金 (cash) だけ。残高。currency が usd ならドルのまま (小数 2 桁まで)、ほかは円の整数。株などの評価額を含む合計を入れない',
+            ),
           balanceOn: dateOf('asset の balanceOn')
             .optional()
             .describe('いつの残高か。今日までの日。balance と一緒に渡す'),
@@ -1016,6 +1026,7 @@ export const addProductArgumentsSchema = z.strictObject(
         ({ balance, balanceOn }) => (balance === undefined) === (balanceOn === undefined),
         ASSET_ADD,
       )
+      .refine(isBalanceIn, BALANCE('asset の balance'))
       .optional()
       .describe(
         '銘柄のこと。kind が asset なら必ず渡す。いまの値段は、足した後に update_assets で入れる',
@@ -2517,7 +2528,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               balance: balanceOf('updates の balance')
                 .optional()
                 .describe(
-                  '現金・預金 (cash) だけ。いまの残高 (円)。0 円も正しい。その口座の預金か預り金の残高だけで、株や投資信託の評価額を含む合計を入れない。id と balanceOn のほかの項目とは、一緒に渡さない',
+                  '現金・預金 (cash) だけ。いまの残高。list_stale_assets が返した currency の額で、usd ならドルのまま (小数 2 桁まで) 渡して currency に usd を付け、jpy なら円の整数。0 も正しい。その口座の預金か預り金の残高だけで、株や投資信託の評価額を含む合計を入れない。id・balanceOn・currency のほかの項目とは、一緒に渡さない',
                 ),
               balanceOn: dateOf('updates の balanceOn')
                 .optional()
@@ -2561,6 +2572,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               ].some((value) => value !== undefined),
             UPDATE,
           )
+          .refine(isBalanceIn, BALANCE('updates の balance'))
           .refine(({ benefits = [], removeBenefitIds = [] }) => {
             const ids = [...benefits.flatMap(({ id }) => id ?? []), ...removeBenefitIds];
             return new Set(ids).size === ids.length;

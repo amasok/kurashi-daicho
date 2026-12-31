@@ -1,9 +1,12 @@
 import { isCash } from './asset.ts';
 import { markItemChecked } from './agent-mark.ts';
+import type { Currency } from '../currency/index.ts';
 import type { CalendarDate } from './calendar-date.ts';
+import { currencyOf } from './currency.ts';
 import { without } from './entries.ts';
 import { balanceKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
+import { toCents } from './money.ts';
 import { type Balance, MAX_BALANCE, MAX_TIME, type NewerProduct, type Product } from './product.ts';
 import { datedWithin } from './quote-limit.ts';
 import { sized } from './record-input.ts';
@@ -13,23 +16,34 @@ import { sized } from './record-input.ts';
 type AnyProduct = Product | NewerProduct;
 type WithBalances = Pick<AnyProduct, 'asset' | 'balances'>;
 
-/** 円の整数。0 円も正しい */
-export const isBalance = (amount: number | undefined): amount is number =>
-  Number.isInteger(amount) && Number(amount) >= 0 && Number(amount) <= MAX_BALANCE;
+/** 円は整数、ドルは小数 2 桁まで。0 も正しい */
+export const isBalance = (
+  amount: number | undefined,
+  currency: Currency | undefined,
+): amount is number =>
+  amount !== undefined &&
+  amount >= 0 &&
+  amount <= MAX_BALANCE &&
+  (currency === 'usd'
+    ? toCents(amount) === amount
+    : currency === 'jpy' && Number.isInteger(amount));
 
-/** 今日までの残高。古い順。範囲を外れたものは入れない。現金・預金でなければ空 */
+/** 今日までの残高。古い順。額は `currencyOf` の通貨。範囲を外れたものは入れない。現金・預金でなければ空 */
 export const balancesOf = (
   { asset, balances = [] }: WithBalances,
   today: CalendarDate,
 ): Balance[] =>
   isCash(asset)
     ? balances
-        .filter(({ on, amount }) => on <= today && isBalance(amount))
+        .filter(({ on, amount }) => on <= today && isBalance(amount, currencyOf(asset)))
         .sort((a, b) => (a.on < b.on ? -1 : 1))
     : [];
 
 export const latestBalance = (product: WithBalances, today: CalendarDate): Balance | undefined =>
   balancesOf(product, today).at(-1);
+
+/** 残高の差。口座の通貨の額。ドルの小数の引き算で出る、細かいずれを消す */
+export const balanceDifference = (last: number, from: number): number => toCents(last - from);
 
 /** いまの残高と、その 1 つ前の残高との差。どちらかがなければ undefined */
 export function balanceChange(
@@ -37,7 +51,7 @@ export function balanceChange(
   today: CalendarDate,
 ): { readonly amount: number; readonly from: Balance } | undefined {
   const [from, last] = balancesOf(product, today).slice(-2);
-  return from && last && { amount: last.amount - from.amount, from };
+  return from && last && { amount: balanceDifference(last.amount, from.amount), from };
 }
 
 /**
@@ -82,7 +96,7 @@ export function setBalance(
 ): Product | BalanceProblem {
   const { asset, balances = [] } = product;
   if (!accepts(kindOf(product), 'asset') || !isCash(asset)) return 'invalid';
-  if (!isBalance(balance.amount)) return 'invalid';
+  if (!isBalance(balance.amount, currencyOf(asset))) return 'invalid';
   if (before !== undefined && !balances.some(({ on }) => on === before)) return 'changed';
   const replaced = balances.filter(({ on }) => on === balance.on || on === before);
   // 時計のずれた端末で入れたものを直しても、直したほうを後とみなす。記録として読める時刻は超えない
