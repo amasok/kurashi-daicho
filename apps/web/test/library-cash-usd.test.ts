@@ -81,7 +81,15 @@ describe('お金のまとめ', () => {
   it('レートがなければ、0 円とみなさず、入れていない数が分かる。残高のない口座とは分ける', () => {
     const found = list([]);
     expect(found.total).toMatchObject({ value: 99_912, unvalued: 2 });
-    expect(countWithoutYen(found.rows.flatMap(({ figures }) => figures))).toBe(1);
+    expect(countWithoutYen(found.rows)).toBe(1);
+    // 持ち分が 2 つある銘柄も、1 つと数える
+    const stock = product('あおぞら海外', {
+      ...{ format: 2, asset: { type: 'stock-foreign', currency: 'usd' } },
+      lots: ['1', '2'].map((id) => ({ id: id.padStart(12, '0'), quantity: 1 })),
+      quotes: [{ on: TODAY, price: 200, checkedAt: 1 }],
+    });
+    const both = listAssets([...ALL, entry(stock)], [], TODAY, false, []);
+    expect(countWithoutYen(both.rows)).toBe(2);
     const { empty, oldest } = missingBalances(found);
     expect(empty.map(({ id }) => id)).toEqual(['旅行のドル']);
     expect(oldest.map(({ id }) => id)).toEqual(['生活費']);

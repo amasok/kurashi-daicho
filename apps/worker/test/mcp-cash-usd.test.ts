@@ -85,7 +85,9 @@ describe('残高を入れる', () => {
   it('円の口座に、ドルの残高は入れない', async () => {
     const { id, update } = await start(YEN);
     const given = { balance: 12.5, balanceOn: '2026-12-26', currency: 'usd' };
-    expect(await update(given)).toContain('この資産の currency は jpy です');
+    const text = await update(given);
+    expect(text).toContain('この資産の currency は jpy です');
+    expect(text).toContain('ドルの預金なら、別の口座として');
     expect(await version(id)).toBe(1);
   });
 });

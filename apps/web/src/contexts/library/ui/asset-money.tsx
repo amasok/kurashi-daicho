@@ -142,7 +142,7 @@ export function AssetMoney({
     [entries, vaults, today, now, rates, balances],
   );
   const { rows, total, dollar } = list;
-  const withoutYen = countWithoutYen(rows.flatMap(({ figures }) => figures));
+  const withoutYen = countWithoutYen(rows);
   const groups = useMemo(
     () => groupAssets(list, way, options, hidden),
     [list, way, options, hidden],
@@ -505,7 +505,7 @@ function totalLabel(
 function Group({ group: { name, value, share, unvalued, holdings } }: { group: AssetGroup }) {
   const hidden = useAmountsHidden();
   const holdsCash = holdings.every(({ entry }) => isCash(entry.product.asset));
-  const lacksYen = countWithoutYen(holdings.flatMap(({ figures }) => figures)) > 0;
+  const lacksYen = countWithoutYen(holdings) > 0;
   return (
     <li>
       <div className="breakdown-row">

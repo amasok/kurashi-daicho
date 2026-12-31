@@ -289,10 +289,13 @@ function cashFigures(
   };
 }
 
-/** ドルの額は分かるのに、レートがなくて、円の額に入れていない持ち分の数 */
-export const countWithoutYen = (figures: readonly LotFigures[]): number =>
-  figures.filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined)
-    .length;
+/** ドルの額は分かるのに、レートがなくて、円の額に入れていない銘柄と口座の数 */
+export const countWithoutYen = (
+  rows: readonly { readonly figures: readonly LotFigures[] }[],
+): number =>
+  rows.filter(({ figures }) =>
+    figures.some(({ value, dollars }) => value === undefined && dollars?.value !== undefined),
+  ).length;
 
 /** 現金・預金を除いた一覧。割合の元も、除いた分だけにする */
 export function withoutCash(list: AssetList): AssetList {

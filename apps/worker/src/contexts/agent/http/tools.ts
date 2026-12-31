@@ -278,7 +278,7 @@ const REFUSALS = {
   'wrong-currency-usd':
     'wrong-currency: この資産の currency は usd です。額はドルのまま (円に直さず) 渡し、currency に usd を付けて呼び直してください。',
   'wrong-currency-jpy':
-    'wrong-currency: この資産の currency は jpy です。額は円で渡し、currency を外して呼び直してください。ドルで買ったものなら、add_product の asset の currency を usd にして、別の銘柄として足してよいかを、人に確かめてください。',
+    'wrong-currency: この資産の currency は jpy です。額は円で渡し、currency を外して呼び直してください。ドルで買ったものなら、add_product の asset の currency を usd にして、別の銘柄として (ドルの預金なら、別の口座として) 足してよいかを、人に確かめてください。',
   'needs-distribution':
     'この日 (date) は決算日なので、dates の distribution に、税を引く前の分配金を付けてください。分配金が出なかったと確かめたら 0 です。分からなければ、この日を渡さないでください。',
   'no-units':
