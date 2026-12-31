@@ -7,13 +7,20 @@ import {
 } from '@torisetsu/domain/library';
 import { listAssets } from '../application/assets.ts';
 import { benefitName, benefitTexts, benefitMonths } from '../application/benefit-input.ts';
-import { countedLots, type DividendRow, dividendRows } from '../application/dividends.ts';
+import {
+  countedLots,
+  type DividendRow,
+  dividendRows,
+  type UnpricedBenefit,
+} from '../application/dividends.ts';
+import { canFix } from '../application/missing.ts';
 import { isDisposed } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { Filter } from './filters.tsx';
 import { HIDDEN_AMOUNT, priceText } from './messages.ts';
-import { benefitPath } from './navigation.ts';
+import { type Fixing, MissingList } from './missing-list.tsx';
+import { benefitPath, type Navigation, productPath } from './navigation.ts';
 import { useRatesFor } from './rates.tsx';
 import { yieldText } from './yield-text.ts';
 
@@ -42,13 +49,33 @@ export function BenefitSwitch({
   );
 }
 
-/** 円に直せず、利回りに入れていない優待の数 */
-export const Unpriced = ({ count }: { count: number }) =>
-  count > 0 && (
-    <p className="aside">
-      円に直せない優待が {count} つあり、入れていません。額か、使う前提を入れると入ります。
-    </p>
+const unpricedText = (count: number): string =>
+  `円に直せない優待が ${String(count)} つあり、入れていません。額か、使う前提を入れると入ります。`;
+
+/** 円に直せず、入れていない優待。もらえるものだけなので、持っている数の見当が付く。隠している間は、並べない */
+export function Unpriced({
+  benefits,
+  Link,
+  ...fixing
+}: Fixing & { benefits: readonly UnpricedBenefit[]; Link: Navigation['Link'] }) {
+  const hidden = useAmountsHidden();
+  const text = unpricedText(benefits.length);
+  if (hidden) return benefits.length > 0 && <p className="aside">{text}</p>;
+  return (
+    <MissingList
+      title="円に直せない優待"
+      items={benefits.map(({ entry, benefit }) => ({
+        ...{ key: `${entry.id} ${benefit.id}`, entry, details: [benefitName(benefit)] },
+        to: canFix(fixing.state, entry, fixing.writable)
+          ? benefitPath(entry.id, benefit.id)
+          : productPath(entry.id),
+      }))}
+      Link={Link}
+    >
+      {text}
+    </MissingList>
   );
+}
 
 /** 株主優待の 1 年分。配当とは混ぜずに見せる */
 export const BenefitYen = ({ yen }: { yen: number }) => (
@@ -77,7 +104,9 @@ export function BenefitBreakdown({ row, counts }: { row: DividendRow; counts: bo
           。入力した額と、使う前提の額で計算した目安です。
         </p>
       )}
-      {!hidden && <Unpriced count={row.benefits.unpriced} />}
+      {!hidden && row.benefits.unpriced > 0 && (
+        <p className="aside">{unpricedText(row.benefits.unpriced)}</p>
+      )}
     </>
   );
 }

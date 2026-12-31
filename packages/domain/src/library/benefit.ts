@@ -219,18 +219,18 @@ export type LotYield = Pick<LotFigures, 'value' | 'cost'> &
  * 外れるので、残りの持ち分の利回りが高く見えない。配当の予定がなくても、優待があれば、どの持ち分も入る
  * @param held 数える持ち分のすべて。配当の予定がなければ `dividend` は undefined
  */
-export function yieldsWithBenefits(
+export function yieldsWithBenefits<L extends Pick<HeldLot, 'quantity'>>(
   { byLot, yen }: Pick<BenefitYear, 'byLot' | 'yen'>,
   held: readonly {
-    readonly lot: Pick<HeldLot, 'quantity'>;
+    readonly lot: L;
     readonly figures: LotFigures;
     readonly dividend: LotDividend | undefined;
   }[],
-): LotYield[] {
-  return held.flatMap(({ lot, figures, dividend }, index): LotYield[] => {
+): (LotYield & { readonly lot: L })[] {
+  return held.flatMap(({ lot, figures, dividend }, index) => {
     if (!dividend && (yen === 0 || !isHolding(lot.quantity))) return [];
     const { yearly = 0, gross = 0, net = 0 } = dividend ?? {};
     const [value, cost] = [figures.value, yieldCostOf(figures)];
-    return [{ value, cost, yearly: yearly + (byLot[index] ?? 0), gross, net }];
+    return [{ lot, value, cost, yearly: yearly + (byLot[index] ?? 0), gross, net }];
   });
 }

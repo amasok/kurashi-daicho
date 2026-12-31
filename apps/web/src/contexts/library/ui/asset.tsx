@@ -79,6 +79,7 @@ import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { dateText, daysLeftText, noticeDayText, problemTextFor } from './messages.ts';
 import {
   bondRatePath,
+  fixPath,
   lotPath,
   newTradePath,
   planPath,
@@ -485,12 +486,7 @@ function RateNotice({
   const gap = gaps.find(({ by }) => by !== 'day') ?? gaps[0];
   if (!gap || (gap.by === undefined && !canEdit)) return null;
   const { at, by } = gap;
-  const to =
-    at === 'lot'
-      ? lotPath(id, lot.id)
-      : at === 'adjust'
-        ? newTradePath(id, lot.id)
-        : tradePath(id, at.tradeId);
+  const to = fixPath(id, lot.id, at);
   return (
     <p className="aside lot-notice">
       {at === 'adjust' && by !== 'day' && 'まとめた古い売買に、レートの分からないものがあります。'}

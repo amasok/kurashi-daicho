@@ -141,6 +141,12 @@ export function isKept(product: HeldAsset, keeps: AssetKeeper): boolean {
   return lots.length > 0 ? lots.some((lot) => keeps(product, lot)) : keeps(product, undefined);
 }
 
+/** 1 つの銘柄の、1 つの持ち分 */
+export interface LotOfAsset {
+  readonly entry: ProductEntry;
+  readonly lot: HeldLot;
+}
+
 export interface AssetRow {
   readonly entry: ProductEntry;
   /** 選んだ人の、条件に当てはまる持ち分。記録にないレートを補ってあるので、保存には使わない */
@@ -171,12 +177,6 @@ export interface AssetList {
 
 export const isInDollars = ({ product }: Pick<ProductEntry, 'product'>): boolean =>
   isDollar(product.asset);
-
-/** レートが分からないだけで、円の評価額に入っていない持ち分の数 */
-export const ratelessIn = (rows: readonly Pick<AssetRow, 'figures'>[]): number =>
-  rows
-    .flatMap(({ figures }) => figures)
-    .filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined).length;
 
 /**
  * 買った額を、いまのレートで計算した持ち分
