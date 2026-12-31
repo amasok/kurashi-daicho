@@ -719,6 +719,9 @@ const dividendsSchema = z
   );
 /** 1 つ足すか直すたびに、記録の大きさを測る。買った記録と同じ理由で少なくする */
 const MAX_ASSET_CHANGES = 5;
+/** 丸めた額を入れ直させないように、通貨の付け方まで伝える */
+const RECEIVED_CURRENCY =
+  'dividendLog の received に小数があります。ドルの資産なら、丸めずに、id と同じ所に currency を usd で付けてください。円の資産なら整数にしてください';
 const DIVIDEND_LOG = `dividendLog は ${String(MAX_ASSET_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const recordSchemas = {
   on: dateOf('dividendLog の on').describe('入った日'),
@@ -2339,7 +2342,7 @@ export const updateProductArgumentsSchema = z
   .refine(
     ({ currency, dividendLog = [] }) =>
       currency === 'usd' || dividendLog.every(({ received }) => Number.isInteger(received ?? 0)),
-    AMOUNT('dividendLog の received'),
+    RECEIVED_CURRENCY,
   )
   .refine(
     ({ disposedOn, disposalNote }) => disposalNote === undefined || typeof disposedOn === 'string',

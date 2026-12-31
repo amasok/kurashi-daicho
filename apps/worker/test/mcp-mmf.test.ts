@@ -161,6 +161,9 @@ describe('直す', () => {
     expect(await edit({ dividendLog: [{ ...log[0], received: 3 }] })).toContain(
       'この資産の currency は usd です',
     );
+    // 丸めて入れ直させないように、通貨の付け方を伝える
+    expect(await edit({ dividendLog: log })).toContain('丸めずに');
+    expect(await version(id)).toBe(1);
     await edit({ dividendLog: log, currency: 'usd' });
     expect((await saved()).dividendLog).toHaveLength(2);
     const again = [{ on: '2026-11-29', amount: 3.8 }];
