@@ -17,10 +17,10 @@ import {
   daysBetween,
   isAtPar,
   isBond,
-  isCash,
   isDollar,
   isEmptied,
   isGold,
+  keepsBalance,
   isTradeKind,
   isUnsorted,
   FOREIGN_TYPES,
@@ -104,7 +104,7 @@ export function assetLine(asset: Asset | undefined): string {
   const { code, sector, region, purity, holder } = asset;
   return [
     typeName(asset),
-    ...(isCash(asset)
+    ...(keepsBalance(asset)
       ? [holder]
       : isGold(asset)
         ? [purity && `純度 ${purity}`]

@@ -218,7 +218,7 @@ describe('記録の形の版', () => {
 
 it('合計では、差の分からない持ち分として数えない', () => {
   expect(isCash(cash.asset)).toBe(true);
-  expect(assetTotal([{ value: 235_000, cost: undefined, isCash: true }])).toMatchObject({
+  expect(assetTotal([{ value: 235_000, cost: undefined, isCostless: true }])).toMatchObject({
     ...{ value: 235_000, uncosted: 0, unvalued: 0 },
   });
 });

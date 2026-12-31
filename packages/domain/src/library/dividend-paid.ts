@@ -1,10 +1,10 @@
-import { dollarsInYen, isHolding, perOf, ratioOf, yenOf } from './asset.ts';
+import { dollarsInYen, isHolding, isMmf, perOf, ratioOf, yenOf } from './asset.ts';
 import { bondOf } from './bond.ts';
 import { addDays, addMonths, type CalendarDate } from './calendar-date.ts';
 import { isDollar } from './currency.ts';
 import { afterTax, dividendsOf, holdDayOf, isDividendAmount } from './dividend.ts';
 import { historiesIn, quantityOn } from './holding.ts';
-import type { Dividend, DividendRecord, NewerProduct, Product } from './product.ts';
+import type { Asset, Dividend, DividendRecord, Lot, NewerProduct, Product } from './product.ts';
 import { countedSplits, type Ratio, splitPriceDay } from './stock-split.ts';
 
 // 手取りの分からない「実際に入った額」と、記録のない予定を、1 株あたりの額と、もらえる日の株数から計算する
@@ -72,7 +72,7 @@ function countedOn(product: Paying, on: CalendarDate): CalendarDate | undefined 
  * 記録 1 件の、持ち分ごとの税引き後の目安 (円)。税と端数は、予定 (`lotDividend`) と同じ
  * @param usdSen ドル建てを円にする、入った日の 1 ドルの銭
  * @param historyOf 同じ銘柄の記録をいくつも計算するときは、1 つを使い回す
- * @returns `product.lots` と同じ並び。その日の株数を記録から戻せないか、円に直せない持ち分は undefined で、まだ
+ * @returns `product.lots` と同じ並び。MMF は、口座 1 つの分だけ。その日の株数を記録から戻せないか、円に直せない持ち分は undefined で、まだ
  * 持っていなかった持ち分は 0
  */
 export function paidByLot(
@@ -81,6 +81,10 @@ export function paidByLot(
   usdSen?: number,
   historyOf = historiesIn(product),
 ): (number | undefined)[] {
+  const { asset } = product;
+  // 記録の額は、1 口あたりではなく合計
+  if (isMmf(asset))
+    return [isDividendAmount(amount) ? netInYen(asset, [amount], [], usdSen, {}) : undefined];
   const day = countedOn(product, on);
   return netsOn(product, day, { amount, ratios: [] }, usdSen, historyOf);
 }
@@ -153,9 +157,20 @@ function netsOn(
     if (quantity === undefined || quantity === 0) return quantity;
     const factors = [amount, quantity, ...ratios.map(({ top }) => top)];
     const divisors = [per, ...ratios.map(({ bottom }) => bottom)];
-    const gross = isDollar(asset)
-      ? dollarsInYen(ratioOf(factors, divisors), usdSen)
-      : yenOf(factors, divisors);
-    return gross === undefined ? undefined : afterTax(gross, asset, lot);
+    return netInYen(asset, factors, divisors, usdSen, lot);
   });
+}
+
+/** 掛けて割って円にし、税を引く */
+function netInYen(
+  asset: Asset | undefined,
+  factors: readonly number[],
+  divisors: readonly number[],
+  usdSen: number | undefined,
+  lot: Pick<Lot, 'wrapper'>,
+): number | undefined {
+  const gross = isDollar(asset)
+    ? dollarsInYen(ratioOf(factors, divisors), usdSen)
+    : yenOf(factors, divisors);
+  return gross === undefined ? undefined : afterTax(gross, asset, lot);
 }

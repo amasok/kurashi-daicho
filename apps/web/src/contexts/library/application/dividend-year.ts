@@ -10,6 +10,7 @@ import {
   dollarAmountInYen,
   historiesIn,
   isDollar,
+  isMmf,
   isReceived,
   nextPaidIn,
   paidByLot,
@@ -17,7 +18,7 @@ import {
   plannedByLot,
 } from '@torisetsu/domain/library';
 import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
-import { type AssetKeeper, isOneOf, showsMoney } from './assets.ts';
+import { type AssetKeeper, isOneOf, lotsIn, showsMoney } from './assets.ts';
 import { benefitsOfRows, type DividendRow, type UnpricedBenefit } from './dividends.ts';
 import type { Holder } from './ports.ts';
 import type { ProductEntry } from './state.ts';
@@ -196,7 +197,7 @@ export function listPaid(
     const log = paidLogOf(entry, today);
     const unrecorded = unrecordedIn(entry, log, today);
     if (log.length === 0 && unrecorded.length === 0) return [];
-    const { lots = [] } = product;
+    const lots = isMmf(product.asset) ? lotsIn(product) : (product.lots ?? []);
     // 持ち分を消した銘柄は、だれのものだったか分からない。残っていないことにはせず、数だけを伝える
     const isKept =
       lots.length > 0

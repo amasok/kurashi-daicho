@@ -3,7 +3,8 @@ import {
   type CalendarDate,
   canChangeType,
   isBond,
-  isCash,
+  isMmf,
+  keepsBalance,
   isDollar,
   type Kind,
   KINDS,
@@ -102,6 +103,7 @@ import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './missing.tsx';
 import { BalanceInputs, balanceMistakes } from './balance-form.tsx';
 import type { BalanceFields } from '../application/balance-input.ts';
+import { MmfFieldset } from './mmf-form.tsx';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
 
@@ -251,11 +253,11 @@ function Form({
   const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
   /** 登録は、名前だけで済む。直すときは、すべて見せる */
   const isTodo = kind === 'todo';
-  /** 現金・預金。登録では、名前・持ち主・残高だけを聞く */
-  const holdsCash = takes('asset') && isCash(input.asset);
+  /** 現金・預金と MMF。登録では、名前・持ち主・残高と、MMF のことだけを聞く */
+  const holdsBalance = takes('asset') && keepsBalance(input.asset);
   const [detailed, setDetailed] = useState(!isNew || isTodo);
   /** 種類を替える前に打ったものは、隠れたまま保存しないように、見せておく */
-  const hidesDetails = isNew && holdsCash && !input.nickname.trim() && !input.note.trim();
+  const hidesDetails = isNew && holdsBalance && !input.nickname.trim() && !input.note.trim();
   /**
    * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
    * 見せたものと違う保管庫に入れないため
@@ -444,9 +446,13 @@ function Form({
             <ProductPicture name={input.name} kind={kind} asset={input.asset} width={76} />
             <TextField
               {...field('name')}
-              label={holdsCash ? '口座の名前' : itemName('name', kind)}
+              label={holdsBalance ? '口座の名前' : itemName('name', kind)}
               required
-              placeholder={isNew ? `例：${holdsCash ? '生活費' : NAME_EXAMPLES[kind]}` : undefined}
+              placeholder={
+                isNew
+                  ? `例：${!holdsBalance ? NAME_EXAMPLES[kind] : isMmf(input.asset) ? '米ドルの MMF' : '生活費'}`
+                  : undefined
+              }
               value={input.name}
               onChange={(name) => {
                 set({ name });
@@ -454,7 +460,7 @@ function Form({
             />
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
-          {holdsCash && (
+          {holdsBalance && (
             <p className="note">
               自分で付けた名前を入れます。口座番号や支店名は、どこにも入れないでください。
             </p>
@@ -554,7 +560,7 @@ function Form({
               }}
             />
           )}
-          {holdsCash && input.first && (
+          {holdsBalance && input.first && (
             <BalanceInputs
               value={input.first.balance}
               field={(name) => field(`balance ${name}`)}
@@ -569,7 +575,18 @@ function Form({
               }}
             />
           )}
-          {takes('asset') && !holdsCash && input.first && (
+          {holdsBalance && isMmf(input.asset) && (
+            <MmfFieldset
+              value={input.asset}
+              field={field}
+              before={editor.shown}
+              today={today}
+              onChange={(part) => {
+                setInput((before) => ({ ...before, asset: { ...before.asset, ...part } }));
+              }}
+            />
+          )}
+          {takes('asset') && !holdsBalance && input.first && (
             <fieldset className="warranty">
               <legend>はじめの持ち分</legend>
               <LotFieldset
@@ -591,7 +608,7 @@ function Form({
               </p>
             </fieldset>
           )}
-          {isNew && !isTodo && !holdsCash && (
+          {isNew && !isTodo && !holdsBalance && (
             <button
               type="button"
               className="button button-text"

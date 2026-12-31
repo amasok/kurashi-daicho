@@ -31,7 +31,8 @@ import {
   heldLots,
   isEqual,
   isBond,
-  isCash,
+  isMmf,
+  keepsBalance,
   isCheapCoin,
   isCrypto,
   isDollar,
@@ -74,6 +75,7 @@ import {
   type TradeProblem,
   withAsset,
   withHighDividend,
+  withMmf,
   withProfile,
   yearlyDividend,
   lotsLeftOut,
@@ -95,7 +97,13 @@ import {
   benefitsOf,
   isEmptyingBenefits,
 } from './benefits.ts';
-import { cashOf, cashSummary, type GivenBalance, hasAccountNumber } from './balances.ts';
+import {
+  balanceOf,
+  balanceSummary,
+  expectedDistributionOf,
+  type GivenBalance,
+  hasAccountNumber,
+} from './balances.ts';
 import { changed, newCareId } from './care.ts';
 import { compact } from './change-items.ts';
 import { senOf, shownRate, usdSenFor, yenOfSen } from './rates.ts';
@@ -225,7 +233,7 @@ const totalOf = (
 export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
-  if (isCash(asset)) return cashSummary(product, today, rate);
+  if (keepsBalance(asset)) return balanceSummary(product, today, rate);
   const { type, code, highDividend } = asset;
   return {
     asset: {
@@ -240,7 +248,15 @@ export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: Us
 export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
-  if (isCash(asset)) return cashOf(product, today, rate);
+  if (keepsBalance(asset)) {
+    return {
+      ...balanceOf(product, today, rate),
+      ...(isMmf(asset) && {
+        expectedDistribution: expectedDistributionOf(product, today),
+        dividendLog: shownLog(product),
+      }),
+    };
+  }
   const { type, code, sector, region, purity, highDividend, payoutRatio, profile } = asset;
   const isUsd = isDollar(asset);
   const figures = figuresOf(product, today, rate);
@@ -301,7 +317,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
     },
     ...(isUsd && { dividendTotalInYen: yearlyYen }),
-    dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
+    dividendLog: shownLog(product),
     ...benefitsOf(product, held, percent),
   };
 }
@@ -387,6 +403,9 @@ const shownRecord = ({
   received,
 }: NonNullable<AnyProduct['dividendLog']>[number]) => ({ id, on, amount, received });
 
+const shownLog = (product: AnyProduct) =>
+  product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord);
+
 /** 渡さなかった項目は変えない。null は「空にする」 */
 type Given<T> = T | null | undefined;
 
@@ -409,8 +428,12 @@ interface AssetFacts {
   readonly sector?: Given<string>;
   readonly region?: Given<string>;
   readonly purity?: Given<string>;
-  /** 現金・預金だけ。だれのものか */
+  /** 現金・預金と MMF だけ。だれのものか */
   readonly holder?: Given<string>;
+  /** MMF だけ。年の利回り (%) */
+  readonly yieldPercent?: Given<number>;
+  /** MMF だけ。いまの残高の分を、円で払った額 */
+  readonly paidYen?: Given<number>;
   readonly highDividend?: boolean | undefined;
   /** % */
   readonly payoutRatio?: Given<number>;
@@ -513,9 +536,11 @@ export type AssetRefusal =
   | 'too-fine'
   /** 配当の記録があるので、暗号資産にできない */
   | 'dividends-on-crypto'
-  /** 現金・預金に、残高のほかのことをしようとした */
+  /** 現金・預金か MMF に、残高のほかのことをしようとした */
   | 'only-balance'
-  /** 現金・預金の名前・呼び名・メモに、口座番号らしい数字がある */
+  /** MMF の残高がないか 0 なのに、払った額を渡した */
+  | 'paid-without-balance'
+  /** 現金・預金か MMF の名前・呼び名・メモに、口座番号らしい数字がある */
   | 'account-number'
   /** 振り分けのほかで、種類を変えようとした */
   | 'fixed-type'
@@ -810,7 +835,7 @@ function changedFacts(
   const { bond, highDividend, payoutRatio, profile, ...names } = facts;
   if (!asset || (bond && !isBond(asset))) return 'invalid-asset';
   const { type } = asset;
-  const { code, sector, region, purity, holder, ...rest } = names;
+  const { code, sector, region, purity, holder, yieldPercent, paidYen, ...rest } = names;
   allRead(rest);
   const texts = {
     code: changed(code, asset.code),
@@ -822,6 +847,13 @@ function changedFacts(
   };
   let after = assetProblemOr(withAsset(product, { type, ...texts }, at));
   if (typeof after === 'string') return after;
+  if (yieldPercent !== undefined || paidYen !== undefined) {
+    const yieldRate = typeof yieldPercent === 'number' ? rateOfPercent(yieldPercent) : yieldPercent;
+    const entered = withMmf(after, { yieldRate, paidYen }, today, at);
+    if (entered === 'no-balance') return 'paid-without-balance';
+    after = assetProblemOr(entered);
+    if (typeof after === 'string') return after;
+  }
   if (highDividend !== undefined) {
     after = assetProblemOr(withHighDividend(after, highDividend, at));
     if (typeof after === 'string') return after;

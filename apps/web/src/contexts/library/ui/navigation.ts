@@ -299,7 +299,9 @@ export const fixPath = (id: string, lotId: string, at: FixPlace): string =>
       ? newTradePath(id, lotId)
       : at === 'quote'
         ? quotePath(id)
-        : tradePath(id, at.tradeId);
+        : at === 'edit'
+          ? editPath(id)
+          : tradePath(id, at.tradeId);
 export const balancePath = (id: string, entryId = 'new'): string =>
   pathTo('balance', { id, entryId });
 export const quotePath = (id: string, entryId = 'new'): string => pathTo('quote', { id, entryId });

@@ -2,12 +2,12 @@ import {
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
   isBond,
-  isCash,
   isCheapCoin,
   isCrypto,
   INITIAL_MATURITY_NOTICE,
   isDollar,
   isGold,
+  keepsBalance,
   isKnownAssetType,
   isSameHolder,
   isKnownWrapper,
@@ -34,6 +34,7 @@ import {
   isRetailBond,
   type LotFields,
   pricedUnitText,
+  typeName,
   unitOf,
 } from '../application/asset-input.ts';
 import { NoticeChoice } from './notice.tsx';
@@ -83,6 +84,11 @@ export const ASSET_MISTAKES = {
   months: '利子の入る月を選んでください。利子がなければ、利率を 0 にします。',
   maturesOn: '満期の日を入れてください。',
   notice: '知らせる日を選んでください。',
+  yieldRate:
+    '年の利回りは、「4.2」のように、小数 3 桁までの、100 までの % の数字で入れてください。',
+  paidYen:
+    '円で払った額は、残高を入れてから、「1500000」のように 1 以上の円の数字だけで入れてください。',
+  rebindsPaid: '円で払った額を確かめてください。',
 } satisfies Record<keyof AssetFields, string>;
 export const lotMistakes = (asset: AssetLike) =>
   ({
@@ -127,7 +133,7 @@ const withUsed = (used: readonly string[], common: readonly string[]): readonly 
 /** 種類の選択肢で、分ける前の「海外株・ETF」のままにすること */
 const UNSORTED = 'unsorted';
 
-/** 銘柄のこと。現金・預金には、だれのものかだけを聞く。金には、コードやセクターを聞かない */
+/** 銘柄のこと。残高で持つものには、だれのものかだけを聞く。金には、コードやセクターを聞かない */
 export function AssetFieldset({
   value,
   field,
@@ -182,10 +188,10 @@ export function AssetFieldset({
           );
         }}
       />
-      {isCash(before?.asset) ? (
-        <p className="aside">現金・預金は、ほかの種類に替えられません。</p>
+      {before?.asset && keepsBalance(before.asset) ? (
+        <p className="aside">{typeName(before.asset)}は、ほかの種類に替えられません。</p>
       ) : (
-        ASSET_TYPES.some((type) => !isCash({ type }) && !types.includes(type)) && (
+        ASSET_TYPES.some((type) => !keepsBalance({ type }) && !types.includes(type)) && (
           <p className="aside">
             持ち分か値段か配当が入っているので、数の意味が変わる種類には替えられません。
           </p>
@@ -201,7 +207,7 @@ export function AssetFieldset({
           }}
         />
       )}
-      {isCash(value) ? (
+      {keepsBalance(value) ? (
         <HolderField
           field={field('holder')}
           value={value.holder}
@@ -269,9 +275,9 @@ function CurrencyChoice({
   field: FieldState;
   onChange: (currency: Currency) => void;
 }) {
-  const holdsCash = isCash(value);
+  const holdsBalance = keepsBalance(value);
   // はじめに選んであるほうを、先に並べる
-  const all = holdsCash ? (['jpy', 'usd'] as const) : (['usd', 'jpy'] as const);
+  const all = holdsBalance ? (['jpy', 'usd'] as const) : (['usd', 'jpy'] as const);
   const options = all.filter(
     (each) => each === value.currency || before === null || canChangeCurrency(before, each),
   );
@@ -279,13 +285,13 @@ function CurrencyChoice({
     <>
       <Radios
         {...field}
-        legend={holdsCash ? '残高の通貨' : '値段と買値の通貨'}
+        legend={holdsBalance ? '残高の通貨' : '値段と買値の通貨'}
         value={value.currency}
         options={options.map((each) => [each, CURRENCY_NAMES[each]])}
         onChange={onChange}
       />
       <p className="aside">
-        {holdsCash
+        {holdsBalance
           ? options.length === 1
             ? '残高が入っているので、通貨は替えられません。ほかの通貨の分は、別の口座として足します。'
             : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : ''}残高を入れた後は、替えられません。`

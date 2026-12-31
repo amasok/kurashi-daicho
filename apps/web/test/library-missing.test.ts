@@ -116,22 +116,27 @@ describe('どの持ち分か', () => {
 
 describe('足りないものと、直す所', () => {
   it('買値: はじめの持ち分か、値段のない買い増しへ', () => {
-    expect(costGapOf(only(entry('a', { lots: [lot()] })))).toEqual({ lacks: 'cost', at: 'lot' });
+    expect(costGapOf(only(entry('a', { lots: [lot()] })), TODAY)).toEqual({
+      lacks: 'cost',
+      at: 'lot',
+    });
     const added = [
       trade(1, 'buy', { price: 5 }),
       trade(2, 'buy', {}),
       trade(3, 'buy', { price: 5 }),
     ];
-    expect(costGapOf(only(entry('a', { lots: [lot({ cost: 1 })], trades: added })))).toEqual({
-      ...{ lacks: 'cost', on: '2026-06-02', at: { tradeId: added[1]?.id } },
-    });
+    expect(costGapOf(only(entry('a', { lots: [lot({ cost: 1 })], trades: added })), TODAY)).toEqual(
+      {
+        ...{ lacks: 'cost', on: '2026-06-02', at: { tradeId: added[1]?.id } },
+      },
+    );
     // はじめの持ち分が先。直すと、次に買い増しの分が出る
-    expect(costGapOf(only(entry('a', { lots: [lot()], trades: added }))).at).toBe('lot');
+    expect(costGapOf(only(entry('a', { lots: [lot()], trades: added })), TODAY).at).toBe('lot');
   });
 
   it('買値: 全部売った後に買い直していれば、買い直した分へ', () => {
     const trades = [trade(1, 'sell', { price: 5 }), trade(2, 'buy', {})];
-    expect(costGapOf(only(entry('a', { lots: [lot()], trades }))).at).toEqual({
+    expect(costGapOf(only(entry('a', { lots: [lot()], trades })), TODAY).at).toEqual({
       tradeId: trades[1]?.id,
     });
   });
@@ -139,7 +144,7 @@ describe('足りないものと、直す所', () => {
   it('数が合わなければ「実際の数に合わせる」へ、値段がなければ値段へ', () => {
     const trades = [trade(1, 'sell', { quantity: 99, price: 5 })];
     const sold = only(entry('a', { lots: [lot({ cost: 1 })], trades }));
-    expect(costGapOf(sold)).toEqual({ lacks: 'count', at: 'adjust' });
+    expect(costGapOf(sold, TODAY)).toEqual({ lacks: 'count', at: 'adjust' });
     expect(valueGapOf(sold, TODAY)).toEqual({ lacks: 'count', at: 'adjust' });
     expect(valueGapOf(only(entry('a', { lots: [lot()], quotes: [] })), TODAY)).toEqual({
       ...{ lacks: 'price', at: 'quote' },
@@ -174,7 +179,7 @@ describe('足りないものと、直す所', () => {
     const split = saved(splitLot(bought, plan, 1));
     const source = only(entry('金', split));
     expect(source.lot.id).toBe(LOT);
-    expect(costGapOf(source).at).toBe('adjust');
+    expect(costGapOf(source, TODAY).at).toBe('adjust');
     const again = { ...input, id: 'c'.repeat(12), kind: 'adjust', cost: 100, on: TODAY } as const;
     const fixed = entry('金', saved(addTrade(split, again, 2)));
     const { rows, total } = listAssets([fixed], [], TODAY, false, RATES);
@@ -196,7 +201,10 @@ describe('足りないものと、直す所', () => {
     };
     const priced = { lots: [lot({ cost: 5, usdSen: 14_000 })], tradeSums: [sum] };
     const unpriced = { lots: [lot({ cost: 5 })], tradeSums: [{ ...sum, unpriced: 1 }] };
-    expect(costGapOf(only(entry('a', unpriced)))).toEqual({ lacks: 'folded-cost', at: 'adjust' });
+    expect(costGapOf(only(entry('a', unpriced)), TODAY)).toEqual({
+      lacks: 'folded-cost',
+      at: 'adjust',
+    });
     expect(rateGapOf(only(entry('a', { asset: DOLLARS, ...priced })), RATES, TODAY)).toEqual({
       ...{ lacks: 'folded-rate', at: 'adjust' },
     });

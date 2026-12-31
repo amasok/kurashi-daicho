@@ -776,6 +776,21 @@ function withOneCoinUnit(all: ProductVersions, choices: Choices): ProductVersion
   return { base, mine: side === 'mine' ? mine : left, theirs: side === 'mine' ? left : theirs };
 }
 
+/** 両方にある配当の予定と入った額の、使うほうの中身 */
+function sharedDividends(
+  kept: Product,
+  other: Product,
+): Pick<Product, 'dividends' | 'dividendLog'> {
+  const shared = <T extends { readonly id: string }>(mine: readonly T[], theirs: readonly T[]) =>
+    mine.filter(({ id }) => theirs.some((each) => each.id === id));
+  const dividends = shared(kept.dividends ?? [], other.dividends ?? []);
+  const dividendLog = shared(kept.dividendLog ?? [], other.dividendLog ?? []);
+  return {
+    ...(dividends.length > 0 && { dividends }),
+    ...(dividendLog.length > 0 && { dividendLog }),
+  };
+}
+
 /**
  * 2 つの記録の通貨が違うときは、使うほうを先に決め、もう片方の額を外してから比べる。円の数とドルの数が、1 つの
  * 銘柄に混ざらないようにするため。決められなければ、そのまま返して、銘柄のことを選んでもらう
@@ -804,6 +819,8 @@ function withOneCurrency(all: ProductVersions, choices: Choices): ProductVersion
     ...(foldedIds.length > 0 && { tradeFoldedIds: foldedIds }),
     // 人が選んだなら、もう聞かない
     ...(!changed && asset && { asset }),
+    // 元の記録がないと、外した額を、片方だけが足したものとして、選んだ後に聞いてしまう
+    ...(!base && sharedDividends(all[side], other)),
   };
   return {
     base: base && (isBase ? base : withoutAmounts(base)),
@@ -1318,11 +1335,12 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
   },
   asset: (value) => {
-    const { type, profile, distribution, bond } = value as Asset;
+    const { type, profile, distribution, bond, paid } = value as Asset;
     return {
       ...(!isKnownAssetType(type) && { type }),
       ...unseenPart('distribution', distribution),
       ...unseenPart('bond', bond),
+      ...unseenPart('paidForMmf', paid),
       ...unseenPart('profile', profile),
     };
   },
@@ -1365,7 +1383,7 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
 
 /** 中に入った値の、知らない項目。なければ、その値がないときと同じにする */
 function unseenPart(
-  name: 'profile' | 'split' | 'distribution' | 'bond',
+  name: 'profile' | 'split' | 'distribution' | 'bond' | 'paidForMmf',
   value: object | undefined,
 ): object {
   const unseen = unknownFields(value ?? {}, KNOWN_FIELDS[name]);

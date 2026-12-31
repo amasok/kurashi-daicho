@@ -5,6 +5,7 @@ import {
   interestOf,
   interestPerPar,
   isBond,
+  isMmf,
   isMonth,
   oneLine,
   paysDividends,
@@ -78,9 +79,11 @@ export function DividendScreen({
   const record = product?.dividendLog?.find(({ id }) => id === recordId);
   const missing =
     product && !(product.asset && paysDividends(product))
-      ? '配当は、株・ETF・投資信託に入れられます'
+      ? '配当は、株・ETF・投資信託・MMF に入れられます'
       : shown === 'plan' && !isPlanned
-        ? '債券の利子の予定は、利率と利子の入る月から計算します。「編集」で直せます'
+        ? isMmf(product.asset)
+          ? '分配金の見込みは、残高と利回りから計算します。「編集」で直せます'
+          : '債券の利子の予定は、利率と利子の入る月から計算します。「編集」で直せます'
         : recordId !== null && shown === 'record' && !record
           ? `この${incomeOf(product ?? {})}の記録は見つかりません`
           : null;
@@ -100,7 +103,7 @@ export function DividendScreen({
       {({ key, ...form }) => <PlanForm key={key} {...form} choice={choice} />}
     </AssetScreen>
   ) : (
-    <AssetScreen {...props} key="record" found={record} missing={missing}>
+    <AssetScreen {...props} key="record" holds="any" found={record} missing={missing}>
       {({ key, ...form }) => <RecordForm key={key} {...form} choice={choice} />}
     </AssetScreen>
   );
@@ -374,6 +377,8 @@ function RecordForm({
   }));
   const name = incomeOf(product);
   const unit = pricedUnitText(product.asset);
+  /** 口数を持たないので、合計で入れる */
+  const isTotal = isMmf(product.asset);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
     return problem;
@@ -382,7 +387,7 @@ function RecordForm({
   const form = useEntryForm({
     mistakes: {
       on: '入った日を、今日までの日付で入れてください。',
-      amount: `${unit}あたりの額は、${amountHelp(product.asset)}`,
+      amount: `${isTotal ? name : `${unit}あたりの額`}は、${amountHelp(product.asset)}`,
       received: isInDollars(entry)
         ? '手取りの合計は、「58.73」のようにドルの数字で入れるか、空にしてください。'
         : '手取りの合計は、「58733」のように数字だけで入れるか、空にしてください。',
@@ -413,7 +418,7 @@ function RecordForm({
   });
   return (
     <EntryScreen
-      title={seen ? `入った${name}` : isBond(product.asset) ? '入った利子を足す' : '配当を足す'}
+      title={seen ? `入った${name}` : isBond(product.asset) ? '入った利子を足す' : `${name}を足す`}
       form={form}
       disabled={!writable}
       onBack={onBack}
@@ -442,7 +447,7 @@ function RecordForm({
       />
       <AmountField
         {...set('amount')}
-        label={`${unit}あたり（${currencyName(product.asset)}、税を引く前）`}
+        label={`${isTotal ? name : `${unit}あたり`}（${currencyName(product.asset)}、税を引く前）`}
         inputMode="decimal"
         required
         hint={
@@ -453,7 +458,11 @@ function RecordForm({
         {...set('received')}
         label={`手取りの合計（${currencyName(product.asset)}、なくてもよい）`}
         inputMode={isInDollars(entry) ? 'decimal' : 'numeric'}
-        hint="みんなの分を合わせた、実際に受け取った額です。"
+        hint={
+          isTotal
+            ? '税を引いた後の、受け取ったか、再投資された額です。'
+            : 'みんなの分を合わせた、実際に受け取った額です。'
+        }
       />
     </EntryScreen>
   );

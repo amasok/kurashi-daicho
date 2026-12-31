@@ -91,7 +91,7 @@ it('性質: どの組み合わせでも、組の差を足すと「取得額と�
         if (!result) return;
         const all = rows
           .flatMap(({ figures }) => figures)
-          .filter(({ isEmpty, isCash }) => !isEmpty && !isCash);
+          .filter(({ isEmpty, isCostless }) => !isEmpty && !isCostless);
         expect(result.excluded).toHaveLength(
           all.filter(({ value, cost }) => value === undefined || cost === undefined).length,
         );

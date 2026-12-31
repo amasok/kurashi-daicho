@@ -115,8 +115,8 @@ describe('残高の更新', () => {
     [{ balance: 1, balanceOn: '2026-12-27' }, '先の日付は記録できません'],
     [{ balance: 1, balanceOn: '2026-12-17' }, '"lastBalance":{"amount":241913,"on":"2026-12-18"}'],
     [{ balance: 1, balanceOn: '2026-12-26', currency: 'usd' }, '"updated":false'],
-    [{ balance: 1, balanceOn: '2026-12-26', profile: '銀行。' }, 'これは現金・預金なので'],
-    [{ price: 1, priceOn: '2026-12-26' }, 'これは現金・預金なので'],
+    [{ balance: 1, balanceOn: '2026-12-26', profile: '銀行。' }, 'これは現金・預金か MMF なので'],
+    [{ price: 1, priceOn: '2026-12-26' }, 'これは現金・預金か MMF なので'],
   ])('%j は、書かずに断る', async (input, expected) => {
     const { id, update } = await start();
     expect(await update(input)).toContain(expected);
@@ -126,7 +126,7 @@ describe('残高の更新', () => {
   const given = { balance: 1, balanceOn: '2026-12-26' };
   it('現金でないものには入れない', async () => {
     const stock = await start(STOCK);
-    expect(await stock.update(given)).toContain('これは現金・預金ではない');
+    expect(await stock.update(given)).toContain('これは現金・預金でも MMF でもない');
   });
 
   it('手放したものには入れず、頼みもしない', async () => {

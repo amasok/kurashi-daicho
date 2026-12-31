@@ -2,7 +2,8 @@ import {
   accepts,
   awaitsReturn,
   type CalendarDate,
-  isCash,
+  isMmf,
+  keepsBalance,
   type KindRule,
   kindOf,
   KINDS,
@@ -25,6 +26,7 @@ import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
 import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
 import { Amount } from './amount.tsx';
+import { Mmf } from './mmf.tsx';
 import { Balances, BalanceTotals } from './balance.tsx';
 import { AssetSections, AssetTotals, assetLine, SortForeign } from './asset.tsx';
 import { AgentNote, LastUpdate } from './agent-note.tsx';
@@ -109,7 +111,7 @@ export function ProductScreen({
   const rule: KindRule = KINDS[kind];
   const isAsset = accepts(kind, 'asset');
   const showsAsset = isAsset && showsMoney(entry);
-  const holdsCash = isCash(product.asset);
+  const holdsBalance = keepsBalance(product.asset);
   /** 資産は、写真がなければ、題の横に小さな絵を出す。黄色の帯は、評価額に使う */
   const isSmall = isAsset && product.picture === undefined;
   const isAbove = rule.documents === 'above-deadlines';
@@ -210,7 +212,7 @@ export function ProductScreen({
         )}
         {showsAsset && <SortForeign {...sections} onDone={setMoved} />}
         {showsAsset &&
-          (holdsCash ? (
+          (holdsBalance ? (
             <BalanceTotals entry={entry} today={today} />
           ) : (
             <AssetTotals entry={entry} today={today} />
@@ -224,8 +226,11 @@ export function ProductScreen({
           </div>
         )}
         {showsAsset &&
-          (holdsCash ? (
-            <Balances {...sections} />
+          (holdsBalance ? (
+            <>
+              {isMmf(product.asset) && <Mmf {...sections} />}
+              <Balances {...sections} />
+            </>
           ) : (
             <AssetSections {...sections} countsBenefits={state.countsBenefits} />
           ))}

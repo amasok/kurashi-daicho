@@ -4,20 +4,22 @@ import {
   type CalendarDate,
   type HeldLot,
   isAtPar,
-  isCash,
   isDollar,
   isHolding,
   isSplitTaken,
   isUnitPrice,
+  isMmf,
+  keepsBalance,
   latestBalance,
   latestQuote,
+  mmfCost,
   oneLine,
   type Quote,
   rateGaps,
   tradeRows,
   withAssumedRates,
 } from '@torisetsu/domain/library';
-import type { UsdRate } from '@torisetsu/domain/rates';
+import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import type { AssetList, AssetRow, LotOfAsset } from './assets.ts';
 import { rateGuide } from './rate-input.ts';
 import { isDisposed, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
@@ -50,7 +52,7 @@ export interface MissingLots {
   readonly estimated: readonly LotOfAsset[];
 }
 
-/** 数え方は `assetTotal` と同じで、現金・預金は入れない (`missingBalances`)。ドル円のレートがないだけのものは、`RateNote` が伝えるので、`unvalued` に入れない */
+/** 数え方は `assetTotal` と同じで、取得額というもののない現金・預金などは入れない (`missingBalances`)。ドル円のレートがないだけのものは、`RateNote` が伝えるので、`unvalued` に入れない */
 export function missingLots(
   rows: readonly Pick<AssetRow, 'entry' | 'lots' | 'figures' | 'estimated'>[],
   total: Pick<AssetTotal, 'value'>,
@@ -59,7 +61,7 @@ export function missingLots(
     .flatMap(({ entry, lots, figures, estimated }) =>
       lots.flatMap((lot, index) => {
         const figure = figures[index];
-        return figure && !figure.isEmpty && !figure.isCash
+        return figure && !figure.isEmpty && !figure.isCostless
           ? [{ item: { entry, lot }, figure, isEstimated: estimated.includes(figure) }]
           : [];
       }),
@@ -110,7 +112,7 @@ export function missingBalances({
   readonly oldest: readonly ProductEntry[];
 } {
   const accounts = rows
-    .filter(({ entry }) => isCash(entry.product.asset))
+    .filter(({ entry }) => keepsBalance(entry.product.asset))
     .map(({ entry, total }) => ({
       ...{ entry, isCounted: total.value !== undefined },
       on: latestBalance(entry.product, today)?.on,
@@ -130,8 +132,9 @@ export function missingBalances({
  * - `lot`: はじめに入れた持ち分
  * - `adjust`: 「実際の数に合わせる」
  * - `quote`: 値段
+ * - `edit`: 銘柄のこと
  */
-export type FixPlace = 'lot' | 'adjust' | 'quote' | { readonly tradeId: string };
+export type FixPlace = 'lot' | 'adjust' | 'quote' | 'edit' | { readonly tradeId: string };
 
 export interface Gap {
   /** 足りないもの */
@@ -144,7 +147,9 @@ export interface Gap {
     | 'rate'
     | 'average-rate'
     | 'folded-rate'
-    | 'rate-now';
+    | 'rate-now'
+    | 'paid'
+    | 'paid-moved';
   /** 足りないものがある売買か、レートのない日。なければ undefined */
   readonly on?: CalendarDate | undefined;
   /** 直せる所がなければ undefined */
@@ -164,8 +169,28 @@ export function valueGapOf({ entry: { product }, lot }: LotOfAsset, today: Calen
   return isDollar(product.asset) ? RATE_NOW : countGap(lot);
 }
 
+/** MMF の、円での取得額が出ないわけ */
+function mmfGap(
+  product: ProductEntry['product'],
+  today: CalendarDate,
+  rates: readonly UsdRate[] = [],
+): Gap {
+  const paid = mmfCost(product, today, (on) => rateOn(rates, on)?.sen);
+  switch (paid.state) {
+    case 'none':
+      return { lacks: 'paid', at: 'edit' };
+    case 'moved':
+      return { lacks: 'paid-moved', at: 'edit' };
+    case 'rate':
+      return { lacks: 'rate', on: paid.on, at: 'edit' };
+    case 'known':
+      return RATE_NOW;
+  }
+}
+
 /** 取得額が出ないわけ。平均の買値が分からなくなった、いちばん前の所を返す */
-export function costGapOf({ entry: { product }, lot }: LotOfAsset): Gap {
+export function costGapOf({ entry: { product }, lot }: LotOfAsset, today: CalendarDate): Gap {
+  if (isMmf(product.asset)) return mmfGap(product, today);
   const { start } = lot;
   if (!isHolding(lot.quantity)) return countGap(lot);
   if (lot.unitCost !== undefined) return isDollar(product.asset) ? RATE_NOW : countGap(lot);
@@ -210,6 +235,7 @@ export function rateGapOf(
   rates: readonly UsdRate[],
   today: CalendarDate,
 ): Gap {
+  if (isMmf(product.asset)) return mmfGap(product, today, rates);
   const counted = withAssumedRates(product, rateGuide(rates, today));
   const start = counted.product.lots?.find(({ id }) => id === lot.id);
   const at = start && rateGaps(counted, start).find(({ by }) => by !== 'day')?.at;
@@ -229,8 +255,9 @@ export function rateGapOf(
 
 /** 差が出ないわけ。評価額を先に見る */
 export const gapOf = (item: LotOfAsset, today: CalendarDate): Gap =>
-  isHolding(item.lot.quantity) && assetPriceOf(item.entry.product, today) !== undefined
-    ? costGapOf(item)
+  isMmf(item.entry.product.asset) ||
+  (isHolding(item.lot.quantity) && assetPriceOf(item.entry.product, today) !== undefined)
+    ? costGapOf(item, today)
     : valueGapOf(item, today);
 
 /** 直す画面を開けるか。開けなければ、銘柄の画面へつなぐ */

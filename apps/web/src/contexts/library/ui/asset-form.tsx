@@ -7,10 +7,10 @@ import {
   isBarWeight,
   isAtPar,
   isBond,
-  isCash,
   isCrypto,
   isDollar,
   isGold,
+  keepsBalance,
   kindOf,
   latestQuote,
   accepts,
@@ -88,18 +88,18 @@ export type FormOf<T> = Omit<ScreenOf, 'entry'> &
  * 開けるかを確かめて、入力の画面を出す。見せているものがほかで変わったら、新しいもので作り直す
  * @param found 直すもの
  * @param missing 直すものがないときの文。開けるなら null
- * @param forCash 現金・預金だけで使う画面。ほかの画面は、どれも現金・預金では使わない
+ * @param holds 残高で持つものと、持ち分を持つものの、どちらで使う画面か
  */
 export function AssetScreen<T extends object | undefined>({
   found,
   missing,
-  forCash = false,
+  holds = 'lots',
   children,
   ...props
 }: ScreenOf & {
   found: T;
   missing: string | null;
-  forCash?: boolean;
+  holds?: 'lots' | 'balance' | 'any';
   children: (props: FormOf<T> & { key: string }) => ReactNode;
 }) {
   const editing = useEditing(props, found);
@@ -108,10 +108,11 @@ export function AssetScreen<T extends object | undefined>({
   if (!accepts(kindOf(opened.product), 'asset') || missing !== null) {
     return <NotFound text={missing ?? 'この画面は、資産だけで使えます'} onBack={editing.onBack} />;
   }
-  if (isCash(opened.product.asset) !== forCash) {
-    const text = forCash
-      ? '残高を入れられるのは、現金・預金だけです'
-      : 'この画面は、現金・預金では使いません';
+  if (holds !== 'any' && keepsBalance(opened.product.asset) !== (holds === 'balance')) {
+    const text =
+      holds === 'balance'
+        ? '残高を入れられるのは、現金・預金と MMF だけです'
+        : 'この画面は、現金・預金と MMF では使いません';
     return <NotFound text={text} onBack={editing.onBack} />;
   }
   return children({

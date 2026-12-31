@@ -9,7 +9,8 @@ import {
   comingSplits,
   dividendLogOf,
   enteredQuotes,
-  isCash,
+  isMmf,
+  keepsBalance,
   documentsInUse,
   type DocumentType,
   fillsOf,
@@ -48,7 +49,7 @@ import {
 import { bondTexts, holdingText, pricedUnitText, textOf } from './asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
-import { usdRateText } from './price.ts';
+import { rateText, usdRateText } from './price.ts';
 import { ratioText, splitName } from './stock-split-input.ts';
 import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
@@ -738,10 +739,11 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   return [
     assetTypeName(asset),
     isDollar(asset) && 'ドル建て',
-    isCash(asset) && holder !== undefined && `${oneLine(holder)}の分`,
+    keepsBalance(asset) && holder !== undefined && `${oneLine(holder)}の分`,
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,
+    ...(isMmf(asset) ? mmfTexts(asset) : []),
     ...settlementTexts(asset),
     ...bondTexts(asset, (on) => on),
     profile && `${oneLine(profile.text)} (${profile.on})`,
@@ -749,6 +751,11 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
     .filter(Boolean)
     .join('\n');
 };
+
+const mmfTexts = ({ yieldRate, paid }: Asset): string[] => [
+  ...(yieldRate === undefined ? [] : [`年の利回り ${rateText(yieldRate)} %`]),
+  ...(paid ? [`円で払った額 ${textOf(paid.yen)} 円 (${paid.on} の残高の分)`] : []),
+];
 
 /** 1 つの持ち分の売買。古い順。いまの数は、これを始まりの数に順に当てたもの */
 function tradeTexts(

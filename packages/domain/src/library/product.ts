@@ -366,9 +366,9 @@ export interface Asset {
   readonly type: string;
   /** `stock-foreign` が、ETF でない海外株だと選んだもの。なければ、ETF と 1 つの種類だったころのもの */
   readonly typeChosen?: boolean;
-  /** 現金・預金だけ。だれのものか。ほかの種類は、持ち分ごとの `Lot.holder` */
+  /** 現金・預金と MMF だけ。だれのものか。ほかの種類は、持ち分ごとの `Lot.holder` */
   readonly holder?: string;
-  /** 値段・買値・売買・配当・残高の通貨。円なら入れない。海外株と ETF と、現金・預金だけ。読むときは `currencyOf` を使う */
+  /** 値段・買値・売買・配当・残高の通貨。円なら入れない。海外株と ETF と、現金・預金と、MMF だけ。読むときは `currencyOf` を使う */
   readonly currency?: Currency;
   /** 証券コードなど */
   readonly code?: string;
@@ -398,6 +398,18 @@ export interface Asset {
   readonly bond?: Bond;
   /** 変動金利の利率を、いつ確かめたか (ミリ秒) */
   readonly rateCheckedAt?: number;
+  /** MMF だけ。年の利回り。0.001 % を 1 とする整数。`Bond` の `rate` と同じ */
+  readonly yieldRate?: number;
+  readonly paid?: PaidForMmf;
+}
+
+/** MMF を買うのに、円で払った額 (`mmf-cost.ts`)。いつの、いくらの残高の分かも持ち、残高が変わった後に使わない */
+export interface PaidForMmf {
+  readonly yen: number;
+  /** 額を入れたときの、いちばん新しい残高の日 */
+  readonly on: CalendarDate;
+  /** その残高。`balances` は間引かれるので、写しておく。通貨は `currencyOf` */
+  readonly balance: number;
 }
 
 /** 債券の決まり。範囲を外れた値の扱いは `bond.ts` */
@@ -631,7 +643,7 @@ export interface CarriedFrom {
   readonly at: number;
 }
 
-/** 現金・預金の残高。日付ごとに 1 つ。範囲を外れた値の扱いは `balance.ts` */
+/** 現金・預金と MMF の残高。日付ごとに 1 つ。範囲を外れた値の扱いは `balance.ts` */
 export interface Balance {
   /** いつの残高か */
   readonly on: CalendarDate;
@@ -820,8 +832,8 @@ export interface Schedule {
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
-  /** ドル建ての資産だけ 2、ドルの支払いがあるものだけ 4、現金・預金だけ 5。`formatOf` で決める */
-  readonly format: 1 | 2 | 4 | 5;
+  /** ドル建ての資産だけ 2、ドルの支払いがあるものだけ 4、現金・預金だけ 5、MMF だけ 6。`formatOf` で決める */
+  readonly format: 1 | 2 | 4 | 5 | 6;
   /** `car`・`home`・`contract`・`person`・`supply`・`asset`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
@@ -1147,6 +1159,12 @@ const BOND = {
   notice: optional(isNotice),
 } satisfies Record<keyof Bond, Check>;
 
+const PAID_FOR_MMF = {
+  yen: isNumber,
+  on: isDate,
+  balance: isNumber,
+} satisfies Record<keyof PaidForMmf, Check>;
+
 const ASSET = {
   type: isAnyText,
   typeChosen: optional(isBoolean),
@@ -1168,6 +1186,8 @@ const ASSET = {
   distribution: optional(fieldsOf(DISTRIBUTION)),
   bond: optional(fieldsOf(BOND)),
   rateCheckedAt: optional(isTime),
+  yieldRate: optional(isNumber),
+  paid: optional(fieldsOf(PAID_FOR_MMF)),
 } satisfies Record<keyof Asset, Check>;
 
 const SPLIT = {
@@ -1486,6 +1506,7 @@ export const KNOWN_FIELDS = {
   term: Object.keys(TERM),
   distribution: Object.keys(DISTRIBUTION),
   bond: Object.keys(BOND),
+  paidForMmf: Object.keys(PAID_FOR_MMF),
   dividend: Object.keys(DIVIDEND),
   dividendLog: Object.keys(DIVIDEND_LOG),
   benefit: Object.keys(BENEFIT),

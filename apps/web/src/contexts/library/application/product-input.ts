@@ -1,18 +1,21 @@
 import {
-  isCash,
-  setBalance,
   accepts,
   addLot,
   addPurchase,
   addStock,
+  type Asset,
   type CalendarDate,
   careId,
   type Cancellation,
+  dateInJapan,
   type Deadline,
   type DeadlineAction,
   initialMonths,
+  isMmf,
+  keepsBalance,
   type Kind,
   kindOf,
+  latestBalance,
   markSeen,
   MAX_NOTE_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
@@ -24,11 +27,13 @@ import {
   type Product,
   PRODUCT_FORMAT,
   readLinkUrl,
+  setBalance,
   settled,
   type Warranty,
   type WarrantyNames,
   type WarrantyType,
   withAsset,
+  withMmf,
   withStandard,
   withFormat,
 } from '@torisetsu/domain/library';
@@ -45,6 +50,7 @@ import {
   lotMistake,
   toAsset,
   toLot,
+  toMmf,
 } from './asset-input.ts';
 import { type BalanceFields, balanceFields, isBlankBalance, toBalance } from './balance-input.ts';
 import { currencyPart, parsePayment, parsePrice } from './price.ts';
@@ -101,7 +107,7 @@ export interface FirstEntries {
   };
   /** 資産の、はじめの持ち分。何も入れなければ、作らない */
   readonly lot: LotFields;
-  /** 現金・預金の、はじめの残高。額が空なら、作らない */
+  /** 現金・預金と MMF の、はじめの残高。額が空なら、作らない */
   readonly balance: BalanceFields;
   readonly dueOn: string;
   /** 続く支払いの金額か、消耗品に払った額 */
@@ -395,18 +401,45 @@ function withHolding(
 ): Product | null {
   const named = withAsset(product, toAsset(asset, product.asset), now);
   if (typeof named === 'string') return null;
-  if (!isNew || !first) return named;
-  if (isCash(named.asset)) {
-    if (isBlankBalance(first.balance)) return named;
-    const balance = toBalance(first.balance, first.today, currencyIn(named.asset));
-    const counted = typeof balance === 'string' ? balance : setBalance(named, balance, now);
-    return typeof counted === 'string' ? null : counted;
+  if (keepsBalance(named.asset)) {
+    const counted = isNew && first ? withFirstBalance(named, first, now) : named;
+    return counted && isMmf(named.asset)
+      ? withMmfFields(counted, asset, product.asset, now)
+      : counted;
   }
+  if (!isNew || !first) return named;
   if (isBlankLot(first.lot, asset)) return named;
   if (lotMistake(first.lot, named.asset, first.today)) return null;
   const lot = toLot(first.ids.lot, first.lot, named.asset);
   const held = lot && addLot(named, lot, now);
   return held === undefined || typeof held === 'string' ? null : held;
+}
+
+function withFirstBalance(
+  product: Product,
+  { balance: entered, today }: FirstEntries,
+  now: number,
+): Product | null {
+  if (isBlankBalance(entered)) return product;
+  const balance = toBalance(entered, today, currencyIn(product.asset));
+  const counted = typeof balance === 'string' ? balance : setBalance(product, balance, now);
+  return typeof counted === 'string' ? null : counted;
+}
+
+/**
+ * MMF の利回りと、円で払った額。払った額は、いちばん新しい残高に結び付くので、残高の後に入れる
+ * @param before 直す前のもの。触っていない欄を見分ける
+ */
+function withMmfFields(
+  product: Product,
+  fields: AssetFields,
+  before: Asset | undefined,
+  now: number,
+): Product | null {
+  const input = toMmf(fields, before);
+  if (typeof input === 'string') return null;
+  const changed = withMmf(product, input, dateInJapan(now), now);
+  return typeof changed === 'string' ? null : changed;
 }
 
 /** 金額も日付も、入れていない */
@@ -546,15 +579,21 @@ export function firstMistake(
     const mistake = assetMistake(input.asset, before?.asset);
     if (mistake) return { item: mistake };
     const { lot, balance, today } = input.first ?? {};
-    if (isCash(input.asset)) {
+    if (keepsBalance(input.asset)) {
       const entered =
         balance && today && !isBlankBalance(balance)
           ? toBalance(balance, today, currencyIn(input.asset))
           : undefined;
       if (typeof entered === 'string') return { item: 'balance', id: entered };
+      const mmf = isMmf(input.asset) ? toMmf(input.asset, before?.asset) : {};
+      const held = before ? latestBalance(before, dateInJapan(Date.now())) : entered;
+      // 払った額は、残高に結び付ける
+      if (typeof mmf === 'object' && mmf.paidYen != null && !held?.amount) {
+        return { item: 'paidYen' };
+      }
     }
     const wrong =
-      !isCash(input.asset) &&
+      !keepsBalance(input.asset) &&
       lot &&
       today &&
       !isBlankLot(lot, input.asset) &&

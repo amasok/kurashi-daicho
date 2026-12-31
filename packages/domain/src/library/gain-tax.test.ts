@@ -13,7 +13,7 @@ describe('どの組に入るか', () => {
       ),
     );
     expect(taxed).toEqual(
-      ['stock-jp', 'stock-foreign', 'etf', 'fund', 'bond'].flatMap((type) =>
+      ['stock-jp', 'stock-foreign', 'etf', 'fund', 'bond', 'mmf'].flatMap((type) =>
         ['specific', 'general', 'undefined'].map((wrapper) => `${type} ${wrapper}`),
       ),
     );

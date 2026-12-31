@@ -4,6 +4,7 @@ import {
   gainsByPerson,
   type LotFigures,
   type PersonGain,
+  wrappersFor,
 } from '@torisetsu/domain/library';
 import { typeName } from './asset-input.ts';
 import type { AssetRow, LotOfAsset } from './assets.ts';
@@ -29,7 +30,7 @@ export interface TaxedGain {
   readonly people: readonly PersonGain[];
   /** 2 人以上いて、損の出ている持ち分がある。人ごとの内訳を見ないと、税の額が合わなく見える */
   readonly isOffset: boolean;
-  /** 区分を入れていないので、特定口座などと同じとみなした持ち分 */
+  /** 区分を選べるのに入れていないので、特定口座などと同じとみなした持ち分 */
   readonly unwrapped: readonly LotOfAsset[];
 }
 
@@ -67,7 +68,12 @@ function taxedOf(lots: readonly GainLot[]): TaxedGain | undefined {
   return {
     ...{ gain, tax, net: gain - tax, people },
     isOffset: people.length > 1 && lots.some((each) => each.gain < 0),
-    unwrapped: lots.filter(({ lot }) => lot.wrapper === undefined).sort(byEntryName),
+    unwrapped: lots
+      .filter(
+        ({ entry, lot }) =>
+          lot.wrapper === undefined && wrappersFor(entry.product.asset).length > 0,
+      )
+      .sort(byEntryName),
   };
 }
 
@@ -84,8 +90,8 @@ export function gainTaxIn(
     const { asset } = entry.product;
     lots.forEach((lot, index) => {
       const figure: LotFigures | undefined = figures[index];
-      // 現金・預金には、差がない
-      if (!figure || figure.isEmpty || figure.isCash) return;
+      // 現金・預金と、残高がまだの MMF には、差がない
+      if (!figure || figure.isEmpty || figure.isCostless) return;
       const { value, cost } = figure;
       if (value === undefined || cost === undefined) {
         excluded.push({ entry, lot });

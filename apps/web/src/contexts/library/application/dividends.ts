@@ -12,6 +12,7 @@ import {
   type DividendTotal,
   type HeldLot,
   isBond,
+  isMmf,
   type LotDividend,
   lotDividend,
   type LotYield,
@@ -92,7 +93,7 @@ export const incomeName = (products: readonly Pick<ProductEntry['product'], 'ass
   products.some(({ asset }) => isBond(asset)) ? '配当・利子' : '配当';
 /** 1 つの銘柄の画面での呼び方 */
 export const incomeOf = ({ asset }: Pick<ProductEntry['product'], 'asset'>): string =>
-  isBond(asset) ? '利子' : '配当';
+  isBond(asset) ? '利子' : isMmf(asset) ? '分配金' : '配当';
 
 /** 銘柄をまたいだ合計。利回りは、合計どうしで割る */
 export const totalOfRows = (rows: readonly DividendRow[]): DividendTotal =>
