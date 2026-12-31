@@ -5,12 +5,18 @@ import {
   deleterOf,
   editedByAgent,
   editorOf,
+  itemsToCheck,
+  losesChecked,
   markChecked,
+  markItemChecked,
+  markSeen,
   uncheckedItems,
 } from './agent-mark.ts';
+import type { CalendarDate } from './calendar-date.ts';
 import { addDocument, removeDocument } from './documents.ts';
 import { addLink, removeLink, replaceLink } from './links.ts';
 import { mergeProducts, type Side } from './merge.ts';
+import { paidDividendId } from './paid-dividend.ts';
 import { type AgentMark, parseProduct, type Product } from './product.ts';
 import { document, id, product, warranty, without } from './test-support.ts';
 
@@ -278,5 +284,71 @@ describe('重なったときの印', () => {
     }
     // 片方だけにあるとき
     expect(uncheckedOf(product, base, { from: product })).toEqual([]);
+  });
+});
+
+describe('確かめてもらうもの', () => {
+  const on = '2026-12-25' as CalendarDate;
+  const quoted = (price: number, unchecked?: string[]): Product => ({
+    ...product,
+    ...{ kind: 'asset', asset: { type: 'stock-jp' }, quotes: [{ on, price, checkedAt: 1 }] },
+    ...(unchecked && { agent: agent(unchecked, { action: 'edited' }) }),
+  });
+  const [KEY, ASK] = [`quote:${on}`, `ask:quote:${on}`];
+
+  it('前の版がためた値段と残高の印だけなら、確かめてもらわない。ほかの印は残る', () => {
+    const kept = [KEY, 'quote:2026-12-24', 'balance:2026-12-24'];
+    expect(itemsToCheck(quoted(1, kept))).toEqual([]);
+    expect(itemsToCheck(quoted(1, [...kept, 'asset', 'future:1']))).toEqual(['asset', 'future:1']);
+  });
+
+  it('人が入れた値段を書き換えたら頼む。エージェントが入れたものなら頼まない', () => {
+    expect(itemsToCheck(editedByAgent(quoted(1), quoted(2), NAME, 5))).toEqual([ASK]);
+    expect(itemsToCheck(editedByAgent(quoted(1, [KEY]), quoted(2), NAME, 5))).toEqual([]);
+  });
+
+  it('確かめると、頼んだものだけを外し、見せていない値段の印は残す', () => {
+    const marks = ['name', 'quote:2026-12-24', KEY, ASK];
+    expect(uncheckedItems(markSeen(quoted(1, marks)))).toEqual(['quote:2026-12-24']);
+    expect(uncheckedItems(markItemChecked(quoted(1, marks), KEY))).toEqual([
+      ...['name', 'quote:2026-12-24'],
+    ]);
+  });
+
+  it('前の版の画面で直して、いつもの印だけが外れても、頼まない', () => {
+    expect(itemsToCheck(quoted(1, [ASK]))).toEqual([]);
+  });
+
+  it('いつもの更新で書いた項目には付けない。前からある印は外さない', () => {
+    const [before, after] = [quoted(1), { ...quoted(1), note: '新しい' }];
+    expect(uncheckedItems(editedByAgent(before, after, NAME, 5, undefined, [], ['note']))).toEqual(
+      [],
+    );
+    const marked = quoted(1, ['note']);
+    expect(
+      uncheckedItems(
+        editedByAgent(marked, { ...marked, note: 'x' }, NAME, 5, undefined, [], ['note']),
+      ),
+    ).toEqual(['note']);
+  });
+
+  it('片方が値段を直したら、もう片方の頼む印は残らない', () => {
+    const base = quoted(1, [KEY, ASK]);
+    const fixed = markItemChecked({ ...quoted(3), agent: base.agent } as Product, KEY);
+    const mine = { ...fixed, quotes: [{ on, price: 3, checkedAt: 9 }], editedAt: 9 };
+    const merged = mergeProducts({ base, mine, theirs: { ...base, note: 'x' } });
+    if (merged.status !== 'merged') throw new Error(merged.status);
+    expect(uncheckedItems(merged.product)).toEqual([]);
+  });
+
+  it('資産の更新で入れたままの配当は押し出せる。人が直したものと、人が入れたものは押し出せない', () => {
+    const paid = { on, amount: 45 };
+    const log = (record: object): Product =>
+      ({ ...quoted(1), dividendLog: [record] }) as unknown as Product;
+    const routine = { id: paidDividendId(paid), ...paid };
+    expect(losesChecked(log(routine), quoted(1))).toBe(false);
+    for (const change of [{ received: 3 }, { amount: 46 }, { on: '2026-12-24' }, { id: id(7) }]) {
+      expect(losesChecked(log({ ...routine, ...change }), quoted(1))).toBe(true);
+    }
   });
 });

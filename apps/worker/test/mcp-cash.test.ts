@@ -69,6 +69,14 @@ describe('残高の更新', () => {
     expect(await version(id)).toBe(2);
   });
 
+  it('人が同じ日に入れた残高を書き換えたら、確かめてもらう印も付ける', async () => {
+    const { update, saved } = await start();
+    await update({ balance: 5, balanceOn: '2026-12-18' });
+    expect((await saved()).agent?.unchecked).toEqual([
+      ...['balance:2026-12-18', 'ask:balance:2026-12-18'],
+    ]);
+  });
+
   it('額が同じでも、確かめた日を進める。0 円も、桁の違う額も断らない', async () => {
     const { agent, update, saved } = await start();
     expect(await update({ balance: 241_913, balanceOn: '2026-12-18' })).toContain('"change":0');

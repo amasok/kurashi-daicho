@@ -398,6 +398,7 @@ export async function writeEdit(
     after,
     signal,
     unchecked,
+    routine,
     at,
   }: Target & {
     readonly action: EditAction;
@@ -406,6 +407,8 @@ export async function writeEdit(
     readonly signal?: ProductEdit['signal'];
     /** 値の違いからは分からない、人に確かめてもらう項目 */
     readonly unchecked?: readonly string[] | undefined;
+    /** 「資産の更新」で書いたので、確かめてもらわない項目 */
+    readonly routine?: readonly string[] | undefined;
     readonly at: number;
   },
 ) {
@@ -418,7 +421,7 @@ export async function writeEdit(
   const written =
     action === 'delete'
       ? deletedByAgent(before, name, at, by)
-      : editedByAgent(before, settled(after), name, at, by, unchecked);
+      : editedByAgent(before, settled(after), name, at, by, unchecked, routine);
   // 読めない記録を書くと、どの端末でも開けなくなる
   const parsed = parseProduct(JSON.stringify(written));
   if (parsed.status !== 'editable') throw new Error('invalid product');

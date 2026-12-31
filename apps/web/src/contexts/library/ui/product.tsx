@@ -27,7 +27,7 @@ import { CancellationNote, Deadlines, Payments, Renewals } from './entry-section
 import { Amount } from './amount.tsx';
 import { Balances, BalanceTotals } from './balance.tsx';
 import { AssetSections, AssetTotals, assetLine, SortForeign } from './asset.tsx';
-import { AgentNote } from './agent-note.tsx';
+import { AgentNote, LastUpdate } from './agent-note.tsx';
 import { Care } from './care.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
@@ -170,6 +170,7 @@ export function ProductScreen({
             {product.agent?.action === 'added' && (viewOnly || !isUnchecked(entry)) && (
               <p>{agentDeed(product.agent)}</p>
             )}
+            {isAsset && !isUnchecked(entry) && <LastUpdate product={product} />}
             {vault && <VaultFacts entry={entry} vault={vault} />}
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}

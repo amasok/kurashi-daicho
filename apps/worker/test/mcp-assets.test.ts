@@ -223,7 +223,8 @@ describe('update_assets', () => {
     });
     expect(after.lots).toEqual(before.lots);
     expect([...(after.agent?.unchecked ?? [])].sort()).toEqual([
-      ...['asset', 'dividend:000000000003', 'dividend:000000000004', 'quote:2026-12-25'],
+      // 会社のことと配当性向だけでは、銘柄のことの印は付かない
+      ...['dividend:000000000003', 'dividend:000000000004', 'quote:2026-12-25'],
     ]);
   });
 

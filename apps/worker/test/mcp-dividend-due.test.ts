@@ -1,4 +1,5 @@
 // 配当の節目が来た資産を返し、入った配当を記録する (docs/assets.md の「更新が要るもの」)。値は架空のもの
+import { type CalendarDate, paidDividendId } from '@torisetsu/domain/library';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { addProduct, Agent, connect, openRecord, setUp } from './support/mcp.ts';
@@ -64,7 +65,7 @@ describe('入る月が来たのに記録がない配当', () => {
     expect(dividendLog).toEqual([
       { id: expect.any(String) as string, on: '2026-12-05', amount: 46 },
     ]);
-    expect(agent?.unchecked).toEqual([`dividendLog:${dividendLog?.[0]?.id ?? ''}`]);
+    expect(agent).toMatchObject({ action: 'edited', at: NOW, unchecked: [] });
     expect((await list()).assets).toEqual([]);
   });
 
@@ -89,6 +90,18 @@ describe('入る月が来たのに記録がない配当', () => {
     expect(await update({ ...input, ...paid() })).toContain('paidDividends を外せば');
     expect((await saved()).dividendLog).toEqual(dividendLog);
     expect(await update(input)).toContain('"updated":true');
+  });
+
+  it('いっぱいでも、前にこの道具で入れたものは押し出して、更新を続ける', async () => {
+    const dividendLog = Array.from({ length: 40 }, (_, index) => {
+      const facts = { on: `${String(1980 + index)}-06-05` as CalendarDate, amount: 1 };
+      return { id: paidDividendId(facts), ...facts };
+    });
+    const { update, saved } = await start({ ...STOCK, dividendLog });
+    expect(await update(paid())).toContain('"updated":true');
+    const after = (await saved()).dividendLog;
+    expect(after).toHaveLength(40);
+    expect(after?.some(({ on }) => on === '1980-06-05')).toBe(false);
   });
 
   it('値段・予定と一緒に、1 回で書ける。書く行は増えない', async () => {

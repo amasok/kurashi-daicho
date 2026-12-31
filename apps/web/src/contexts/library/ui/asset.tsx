@@ -49,7 +49,9 @@ import {
   withAssumedRates,
   wrappersFor,
   assetPriceOf,
+  quoteKey,
 } from '@torisetsu/domain/library';
+import { enteredBy } from './agent-note.tsx';
 import { latestRate } from '@torisetsu/domain/rates';
 import { type ReactNode } from 'react';
 import {
@@ -1133,6 +1135,7 @@ function Quotes(props: SectionProps) {
                 to={canEdit ? quotePath(entry.id, quote.on) : null}
                 Link={navigation.Link}
                 title={dateText(quote.on)}
+                details={enteredBy(product, quoteKey(quote))}
                 amount={<UnitPrice asset={asset} price={quote.price} />}
               />
             ))}

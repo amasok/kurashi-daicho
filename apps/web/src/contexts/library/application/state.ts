@@ -5,7 +5,7 @@ import {
   type NewerProduct,
   type Product,
   type ProductDocument,
-  uncheckedItems,
+  itemsToCheck,
 } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, OnDevice, Preferences, RefusedCode } from './ports.ts';
 import type { Leftover } from './leaving.ts';
@@ -363,9 +363,8 @@ export const isDeleted = ({ product }: ProductEntry): boolean => product.deleted
 export const isDisposed = (entry: ProductEntry): boolean =>
   !isDeleted(entry) && entry.product.disposedOn !== undefined;
 
-/** エージェントが入れて、まだ人が確かめていない */
-export const isUnchecked = ({ product }: ProductEntry): boolean =>
-  uncheckedItems(product).length > 0;
+/** エージェントが入れて、まだ人が確かめていないものがある。いつもの値段と残高だけなら、頼まない */
+export const isUnchecked = ({ product }: ProductEntry): boolean => itemsToCheck(product).length > 0;
 
 /** 確かめてもらうもの。「見るだけ」の人は確かめられないので、頼まない */
 export const needsCheck = (state: Pick<LibraryState, 'vaults'>, entry: ProductEntry): boolean =>

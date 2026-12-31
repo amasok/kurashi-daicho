@@ -1,6 +1,7 @@
-import { balanceChange, balancesOf, latestBalance } from '@torisetsu/domain/library';
+import { balanceChange, balanceKey, balancesOf, latestBalance } from '@torisetsu/domain/library';
 import { isDisposed } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
+import { enteredBy } from './agent-note.tsx';
 import { canChange } from './asset.tsx';
 import { LineChart } from './car-chart.tsx';
 import './car-log.css';
@@ -77,6 +78,7 @@ export function Balances(props: SectionProps) {
                 to={canEdit ? balancePath(entry.id, on) : null}
                 Link={navigation.Link}
                 title={dateText(on)}
+                details={enteredBy(product, balanceKey({ on }))}
                 amount={<Amount value={amount} />}
               />
             ))}

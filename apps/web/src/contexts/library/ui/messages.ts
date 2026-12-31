@@ -74,6 +74,8 @@ import {
   priceDecimals,
   quantityDecimals,
   shownPrice,
+  askedKeyOf,
+  itemsToCheck,
   uncheckedItems,
   type UrlProblem,
   type Warranty,
@@ -1368,7 +1370,10 @@ export const agentDeed = (agent: AgentMark): string =>
 
 /** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」 */
 export function uncheckedText(product: Product | NewerProduct): string {
-  const keys = uncheckedItems(product);
+  // 足したばかりなら、入れた値段と残高も並べる
+  const isAdded = product.agent?.action === 'added';
+  const shown = isAdded ? uncheckedItems(product) : itemsToCheck(product);
+  const keys = [...new Set(shown.map((key) => askedKeyOf(key) ?? key))];
   const isGone = (key: string) => itemValue(product, key).value === undefined;
   const kind = kindOf(product);
   const names = (Object.keys(ITEM_NAMES) as (keyof typeof ITEM_NAMES)[]).flatMap((key) => {

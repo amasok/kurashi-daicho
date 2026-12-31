@@ -50,6 +50,9 @@ describe('値段の間引き', () => {
     if (typeof added === 'string') throw new Error(added);
     expect(uncheckedItems(editedByAgent(full, added, '架空', 5))).toEqual(['quote:2026-12-29']);
     const removed = { ...full, quotes: full.quotes.slice(1) };
-    expect(uncheckedItems(editedByAgent(full, removed, '架空', 5))).toEqual(['quote:2026-12-28']);
+    expect(uncheckedItems(editedByAgent(full, removed, '架空', 5))).toEqual([
+      'quote:2026-12-28',
+      'ask:quote:2026-12-28',
+    ]);
   });
 });

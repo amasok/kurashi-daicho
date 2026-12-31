@@ -123,9 +123,19 @@ describe('update_assets の dates', () => {
       [MIO, '2026-12-10', 12_500, 'plan'],
     ]);
     expect(quotes).toEqual(FUND.quotes);
-    // 人が確かめるまで、印が付く
-    expect(JSON.stringify(agent)).toContain(`trade:${trades?.[0]?.id ?? '-'}`);
+    // 予定どおりの買い増しなので、確かめてもらう印は付けない
+    expect(agent).toMatchObject({ action: 'edited', unchecked: [] });
     expect(await asked()).toEqual(['2026-12-21']);
+  });
+
+  it('大きく違う値段で足した買い増しには、確かめてもらう印を付ける', async () => {
+    const { update, saved } = await start();
+    const far = { ...at('2026-11-10', 90_000), priceChecked: true };
+    await update({ dates: [at('2026-10-13'), far, { ...at('2026-12-10'), priceChecked: true }] });
+    const { trades = [], agent } = await saved();
+    const doubted = trades.filter(({ on }) => on === '2026-11-10').map(({ id }) => `trade:${id}`);
+    expect(doubted).toHaveLength(2);
+    expect(agent?.unchecked.toSorted()).toEqual(doubted.toSorted());
   });
 
   it('今日の値段と一緒に入れられ、送り直しても増えない', async () => {
