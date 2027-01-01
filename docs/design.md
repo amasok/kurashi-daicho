@@ -25,7 +25,7 @@
 | API・MCP | Cloudflare Workers |
 | データ (暗号文) | D1 |
 | PDF・写真 (暗号文) | R2 |
-| メールの送信 | Resend |
+| メールの送信 | Resend。自分で立てる人は、Cloudflare Email Sending も選べる ([self-host.md](self-host.md)) |
 
 E2EE ではサーバーで画面を組み立てる利点が薄いので、画面は静的ファイルだけにする。
 

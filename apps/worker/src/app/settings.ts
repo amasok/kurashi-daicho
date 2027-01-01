@@ -10,6 +10,15 @@ import type { SignalLimits } from '../contexts/reminder/infrastructure/signal-st
 import type { VapidSettings } from '../contexts/reminder/infrastructure/vapid.ts';
 import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
+declare global {
+  /** メールの送り方で変わるもの。`wrangler types` は、選んでいないほうを作らない (docs/self-host.md) */
+  interface Env {
+    EMAIL_PROVIDER?: string;
+    RESEND_API_KEY?: string;
+    EMAIL?: SendEmail;
+  }
+}
+
 const KEY_LENGTH = 32;
 
 /** 値がないか、形がおかしいときは例外にして、API を動かさない。例外に値は入れない */
@@ -34,6 +43,13 @@ export function readEmailLimits(env: Env): EmailLimits {
     noticesPerDay: readLimit('EMAIL_NOTICE_DAILY_LIMIT', env.EMAIL_NOTICE_DAILY_LIMIT),
     noticesPerMonth: readLimit('EMAIL_NOTICE_MONTHLY_LIMIT', env.EMAIL_NOTICE_MONTHLY_LIMIT),
   };
+}
+
+/** メールの送り方。なければ Resend。書き間違えたら、黙って片方にせず、API を動かさない */
+export function readMailProvider(env: Env): 'resend' | 'cloudflare' {
+  const provider = env.EMAIL_PROVIDER ?? 'resend';
+  if (provider !== 'resend' && provider !== 'cloudflare') throw invalid('EMAIL_PROVIDER');
+  return provider;
 }
 
 export function readAnonymousWriteLimits(env: Env): AnonymousWriteLimits {

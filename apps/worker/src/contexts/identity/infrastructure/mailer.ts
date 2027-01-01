@@ -33,6 +33,32 @@ export function resendMailer(settings: {
   };
 }
 
+/**
+ * Cloudflare Email Sending で送る。binding か差出人がなければ、送らずに失敗する。
+ * `Idempotency-Key` にあたるものがないので、送れたのに記録できなかった知らせは、2 通届くことがある
+ */
+export function cloudflareMailer(settings: {
+  binding: SendEmail | undefined;
+  sender: string | undefined;
+  /** 知らせに書く、アプリの URL */
+  appUrl: string;
+}): Mailer {
+  const send = async (compose: (from: string) => Email) => {
+    const { binding, sender } = settings;
+    if (!binding || !sender) throw new Error('mailer is not configured');
+    try {
+      await binding.send(compose(sender));
+    } catch {
+      // 元のエラーには宛先が入りうるので、渡さない
+      throw new Error('mailer refused');
+    }
+  };
+  return {
+    sendCode: (to, code, purpose) => send((from) => codeEmail(from, to, code, purpose)),
+    sendNotice: (to, notice) => send((from) => noticeEmail(from, to, notice, settings.appUrl)),
+  };
+}
+
 /** 手元だけで使う。外には送らない */
 export function localMailer(appUrl: string): Mailer {
   const sender = 'torisetsu@example.com';
