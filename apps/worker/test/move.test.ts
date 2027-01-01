@@ -240,7 +240,10 @@ describe('移した先を返す', () => {
     expect(await guest.shared.find(ours)).not.toHaveProperty('movedTo');
   });
 
-  it('移した先を開けるかを見るのに読む行は、移したもの 1 つにつき 3 行まで', async () => {
+  it.each([
+    ['開けない、自分だけの保管庫', false],
+    ['開ける、共有の保管庫', true],
+  ])('読む行は、移した先が%sでも、移したもの 1 つにつき 4 行まで', async (_, isOpen) => {
     const { DB, read } = meteredD1(env.DB);
     const { owner, guest } = await withVaults({ DB });
     const ids = await Promise.all([1, 2, 3, 4].map(() => guest.shared.add()));
@@ -253,6 +256,7 @@ describe('移した先を返す', () => {
       await guest.shared.write(id, 1, { deleted: true });
     }
     for (const id of ids.slice(2)) await guest.shared.purge(id, 2);
+    const to = isOpen ? (await owner.person.create()).id : guest.own.vaultId;
     const purged = await rowsOf();
     for (const id of ids.slice(0, 2)) {
       await run('UPDATE products SET record = NULL WHERE id = ?', id);
@@ -260,11 +264,11 @@ describe('移した先を返す', () => {
         'INSERT INTO product_moves VALUES (?, ?, ?, ?)',
         guest.shared.vaultId,
         id,
-        guest.own.vaultId,
+        to,
         crypto.randomUUID(),
       );
     }
-    expect((await rowsOf()) - purged).toBeLessThanOrEqual(2 * 3);
+    expect((await rowsOf()) - purged).toBeLessThanOrEqual(2 * 4);
   });
 });
 

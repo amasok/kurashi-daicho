@@ -494,7 +494,7 @@ const COLUMNS: readonly {
       documentsInUse(product)
         .flatMap(({ type, name, files, warrantyId }) =>
           files.map((file) =>
-            `${DOCUMENT_NAMES[type]} ${name}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
+            `${DOCUMENT_NAMES[type]} ${oneLine(name)}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
           ),
         )
         .join('\n'),

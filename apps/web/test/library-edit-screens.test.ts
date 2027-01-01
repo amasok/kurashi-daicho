@@ -5,6 +5,7 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
+import { Reminders } from '../src/app/reminders.tsx';
 import { DeletedScreen } from '../src/contexts/library/ui/deleted.tsx';
 import { DocumentScreen } from '../src/contexts/library/ui/document.tsx';
 import { calledName, modelTitle, productTitle } from '../src/contexts/library/ui/messages.ts';
@@ -204,4 +205,15 @@ describe('名前にある、文字の向きを変える文字と改行', () => {
     expect(shown(DocumentScreen, given, open).heading).toBe(`${plain}の${plain}`);
     expect(shown(DeletedScreen, given, gone).html).toContain(`${plain}の${plain} を戻す`);
   });
+});
+
+it('お知らせの設定でも、「自分」に見える共有の保管庫を見分ける', () => {
+  const household = { list: { households: [{ id: 'club', name: '自分\u200B' }] } };
+  const state = {
+    ...{ status: 'ready', remembered: true, permission: 'granted', on: true, muted: [] },
+    ...{ broken: false, names: false, busy: false, problem: null, answered: true },
+  };
+  const given = { household, state, personalId: 'mine', openedIds: ['mine', 'club'] };
+  const { html } = shown(Reminders, { ...given, online: true, installGuide: null }, null);
+  expect(html.match(/自分（共有）/g)).toHaveLength(1);
 });

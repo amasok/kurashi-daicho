@@ -475,6 +475,15 @@ describe('書き出し', () => {
     },
   );
 
+  it('CSV の「書類」の欄は、名前に改行があっても、書類 1 つを 1 行にする', async () => {
+    const plain = product({}, [{}]);
+    const documents = plain.documents.map((each) => ({ ...each, name: '架空の\n説明書' }));
+    const item = { id: 'a', product: { ...plain, documents } };
+    const { csv } = await exportedBy(exportProducts(personalOnly([item]), Date.now(), read));
+    expect(csv).toContain('架空の 説明書');
+    expect(csv).not.toContain('架空の\n説明書');
+  });
+
   it('CSV の数と、途中に記号のある文は、そのまま書き出す', async () => {
     const maker = ' 1 - 2 = 3';
     const items = [{ id: 'a', product: product({ name: '架空の車', maker, price: -12 }) }];
