@@ -57,7 +57,7 @@ test.describe('読み込みを止める', () => {
   }) => {
     const crashes = watchCrashes(page);
     await page.route(SETTINGS, gone);
-    await signUp(page, 'e2e-238@example.com', { remember: false });
+    await signUp(page, 'e2e-496@example.com', { remember: false });
     await page.route('**/api/library/vaults/*/products/*', (route) =>
       route.request().method() === 'PUT' ? route.abort() : route.continue(),
     );
@@ -99,7 +99,7 @@ test.describe('読み込みを止める', () => {
     context,
     page,
   }) => {
-    await signUp(page, 'e2e-239@example.com');
+    await signUp(page, 'e2e-497@example.com');
     const crashes = watchCrashes(page);
     const link = `/join#${'A'.repeat(43)}`;
     await page.route(SETTINGS, gone);
