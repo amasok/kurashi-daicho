@@ -48,6 +48,12 @@ async function still(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 }
 
+/** 描くまで待つ。縦の位置が変わってすぐに移ると、ブラウザが履歴に残さないことがある */
+const drawn = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+  });
+
 /** 動きを途中で止めて、置いておく。`resume` で続ける */
 async function freeze(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -221,11 +227,10 @@ test('左の端から払うと指について動き、手前で離すと残り�
   await tab(page, '一覧').click();
   const last = page.locator('.items a').nth(6);
   await expect(last).toBeVisible();
-  // 描く前に移ると、ブラウザが縦の位置を履歴に残さないことがある
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     window.scrollTo(0, 120);
-    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
   });
+  await drawn(page);
   // 動きがないときに戻る位置と比べる
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await last.click();
@@ -233,6 +238,7 @@ test('左の端から払うと指について動き、手前で離すと残り�
   await expect(title(page, '一覧')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const place = await page.evaluate(() => window.scrollY);
+  await drawn(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await last.click();
   await expect(button(page, '編集')).toBeVisible();
