@@ -520,8 +520,11 @@ describe('譲った前のオーナーに、戻って引き継がれたと偽る'
     await choose(aoi, sora);
     await aoi.refresh();
     const old = rosterTo(home, aoi);
+    const before = structuredClone(home);
     await handOver(aoi, umi);
     await umi.change({ kind: 'open' });
+    // うみの名簿を見ている
+    await umi.invite();
     if (rotated) {
       home.needsNewKey = true;
       await umi.refresh();
@@ -544,7 +547,7 @@ describe('譲った前のオーナーに、戻って引き継がれたと偽る'
       ...{ ...it, managerId, term: 5001, versionFloor: 5000, roster: null },
       handoverMessages: [message],
     });
-    return { ...made, lie };
+    return { ...made, before, lie };
   }
 
   it.each([
@@ -562,22 +565,47 @@ describe('譲った前のオーナーに、戻って引き継がれたと偽る'
     expect(aoi.keysOf(id)?.manager).toMatchObject({ account: umi.accountId, term: 2 });
   });
 
-  it('先に、戻ったとだけ言われて鍵を開いても、その後の引き継ぎを受け取らない', async () => {
-    const { server, aoi, sora, umi, id, lie } = await handed(false);
-    const aoiId = aoi.accountId;
-    server.tamper = (it) => ({
-      ...{ ...it, managerId: aoiId, term: 1, versionFloor: 5000 },
-      ...{ roster: null, handoverMessages: [] },
-    });
-    await aoi.refresh();
-    await aoi.change({ kind: 'open' });
-    expect(aoi.keysOf(id)?.manager).toMatchObject({ account: umi.accountId, term: 2 });
-    server.tamper = lie;
-    await aoi.refresh();
-    await aoi.change({ kind: 'open' });
-    expect(aoi.household.keys).not.toBe('open');
-    expect(aoi.keysOf(id)?.manager.account).not.toBe(sora.accountId);
-  });
+  it.each(
+    [true, false].flatMap((needsCheck) =>
+      [true, false].flatMap((isOld) =>
+        [true, false].map((rotated) => ({ needsCheck, isOld, rotated })),
+      ),
+    ),
+  )(
+    '先に、戻ったとだけ言われて鍵を開いても、覚えたオーナーを忘れない: 確かめ直しの印 $needsCheck、古い控え $isOld、入れ替えた後 $rotated',
+    async ({ needsCheck, isOld, rotated }) => {
+      const { server, aoi, umi, id, before, lie } = await handed(rotated);
+      const aoiId = aoi.accountId;
+      const mine = before.members.find(({ accountId }) => accountId === aoiId);
+      if (!mine?.notes) throw new Error('控えがない');
+      const { notes, keyWrap } = mine;
+      const { keyVersion } = before;
+      const old = isOld ? { notes, ...(rotated && { keyVersion, keyWrap }) } : {};
+      const isSame = () => {
+        const { manager, former, seen } = aoi.keysOf(id) ?? {};
+        expect(manager).toMatchObject({ account: umi.accountId, term: 2 });
+        expect(former).toMatchObject([{ account: aoiId, term: 1 }]);
+        expect(seen).toHaveProperty('roster:2');
+      };
+      isSame();
+      server.tamper = (it) => ({
+        ...{ ...it, ...old, needsCheck, managerId: aoiId, term: 1, versionFloor: 5000 },
+        ...{ roster: null, handoverMessages: [] },
+      });
+      await aoi.refresh();
+      await aoi.change({ kind: 'open' });
+      isSame();
+      for (const late of [{}, isOld ? { notes } : {}]) {
+        server.tamper = (it) => ({ ...lie(it), ...late });
+        await aoi.refresh();
+        await aoi.change({ kind: 'open' });
+        expect(aoi.household).toMatchObject({
+          ...{ keys: 'owner-returned', returned: { accountId: aoiId } },
+        });
+        isSame();
+      }
+    },
+  );
 
   it('譲り受けたことのある人に、譲り受けた伝言を出し直しても、戻らない', async () => {
     const { server, aoi, sora, id, home } = await family();

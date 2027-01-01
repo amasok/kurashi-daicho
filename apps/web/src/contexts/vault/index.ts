@@ -4,6 +4,7 @@ export {
   type HouseholdKeys,
   isOlderRoster,
   withoutLaterRosters,
+  withOwners,
   joinedVaults,
   mergeKeys,
   newerSeen,

@@ -171,16 +171,10 @@ export function returnedOwner(
   return former.findLast(({ account }) => account === next.managerId) ?? null;
 }
 
-/** サーバーを前の時点に戻した後に、オーナーが引き継がれたと言われている */
-export const isTakenAfter = (
-  found: Pick<StoredHousehold, 'term' | 'handoverMessages'>,
-  before: Pick<HouseholdKeys, 'manager'> | undefined,
-): boolean =>
-  before !== undefined &&
-  found.term > before.manager.term &&
-  nextMessage(found, before.manager.term)?.takeover != null;
-
-/** 戻った人を、いまのオーナーとして覚える。その人より後の代は取り除く */
+/**
+ * 戻った人を、いまのオーナーとして数える。その人より後の代は取り除く。端末に置いてよいのは、本人に確かめたと
+ * 利用者が押したときと、自分が確かめ直して鍵を入れ替えたときだけ。サーバーの言うことだけでは置かない
+ */
 export function withReturned(
   before: HouseholdKeys,
   returned: NotedManager,

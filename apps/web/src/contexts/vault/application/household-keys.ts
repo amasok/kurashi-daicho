@@ -180,7 +180,11 @@ function newerOwners(before: HouseholdKeys, next: HouseholdKeys): Owners {
   return isBehind ? before : next;
 }
 
-function withOwners(keys: HouseholdKeys, { manager, former, ownerFloor }: Owners): HouseholdKeys {
+/** オーナーの分だけを入れ替える */
+export function withOwners(
+  keys: HouseholdKeys,
+  { manager, former, ownerFloor }: Owners,
+): HouseholdKeys {
   const others = { ...keys };
   delete others.former;
   delete others.ownerFloor;

@@ -19,7 +19,7 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
-import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
+import { type HouseholdKeys, newerSeen, withOwners } from '../../vault/index.ts';
 import {
   nextVersion,
   NOTES_TERM,
@@ -270,7 +270,7 @@ export async function newApproval(
 export async function newRemoval(
   own: OwnKeys,
   found: StoredHousehold,
-  { keys, vaultKey: before, notes }: OpenedKeys,
+  { keys, vaultKey: before, owners, notes }: OpenedKeys,
   book: ContactBook | null,
   { keep, remove }: { readonly keep: readonly string[]; readonly remove: readonly string[] },
 ): Promise<{ readonly request: Removal; readonly keys: HouseholdKeys }> {
@@ -392,8 +392,9 @@ export async function newRemoval(
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
+      // 人を確かめ直して、鍵を入れ替えた。戻した後なら、ここではじめて、戻ったオーナーを覚える
       keys: withRoster(term, request.roster, {
-        ...keys,
+        ...withOwners(keys, owners),
         vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
         ...(seen && { seen }),
         ...toDevice(contacts),

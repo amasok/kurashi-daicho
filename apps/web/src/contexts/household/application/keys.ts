@@ -29,7 +29,6 @@ import {
   distributorOf,
   followHandovers,
   isMovedBack,
-  isTakenAfter,
   membersTold,
   type OwnerChain,
   type Owners,
@@ -65,6 +64,11 @@ export interface OpenedKeys {
   readonly keys: HouseholdKeys & { readonly vault: OpenedVault };
   /** 取り出せる VK。人に渡すために包むときだけに使う */
   readonly vaultKey: VaultKey;
+  /**
+   * たどったオーナー。サーバーを前の時点に戻した後に確かめ直す間は、`keys` のものと違う。`keys` には、
+   * 鍵の入れ替えが済むまで、前から覚えているものを残す
+   */
+  readonly owners: Owners;
   readonly notes: HouseholdNotes;
 }
 
@@ -136,16 +140,16 @@ export async function openWithOwnKeys(
 ): Promise<OpenedKeys> {
   const { accountId, exchange, notesKey, wrappingKey } = own;
   const returned = returnedOwner(found, before);
-  /**
-   * 自分がオーナーに戻った。前の代の自分は端末が覚えているので、聞くまでもない。続けて引き継がれたというときは、
-   * 前に選んだ人とサーバーが組むと偽れるので、聞く
-   */
-  const isBack = returned?.account === accountId && !isTakenAfter(found, before);
   /** 自分がオーナーとして確かめ直すところ。鍵の版は、戻っていてよい */
   const checks = found.needsCheck && isMovedBack(found, before) && found.managerId === accountId;
+  /** 確かめ直すのが、オーナーに戻った自分。確かめ直さずに戻ったと言われたときは、自分でも聞く */
+  const isBack = checks && returned?.account === accountId && returned.term === found.term;
   if (!checks) requireNoOlderKey(found, before);
   if (!isBack) requireNoOlderOwner(found, before);
-  /** この端末に覚えたオーナー。戻したと言われても、ここから外れない。戻したかどうかは、サーバーが偽れる */
+  /**
+   * この端末に覚えたオーナー。戻したと言われても、ここから外れない。戻したかどうかは、サーバーが偽れる。
+   * 確かめ直す間だけ、戻った自分から数える。端末には、鍵の入れ替えが済むまで置かない
+   */
   const base =
     before && returned && isBack ? withReturned(before, returned, found.versionFloor) : before;
   const seenNotes = before?.seen?.notes ?? 0;
@@ -197,10 +201,12 @@ export async function openWithOwnKeys(
     const members =
       noted && (isTold || !isOldNotes) ? toDevice(settledMembers(found, noted)) : undefined;
     const owners = toOwners(chain, base?.ownerFloor);
-    const keys = await withVaultKey(found, vaultKey, { before, exchange, owners });
+    const kept = before && isBack ? toOwners(chainOf(before), before.ownerFloor) : owners;
+    const keys = await withVaultKey(found, vaultKey, { before, exchange, owners: kept });
     return {
       keys: { ...keys, ...(seen && { seen }), ...members },
       vaultKey,
+      owners,
       notes: { managers: chain, ...(isManager && noted && { members: noted }) },
     };
   } catch (error) {
@@ -236,8 +242,6 @@ export async function openOnDevice(
   found: StoredHousehold,
   held: HouseholdKeys | undefined,
 ): Promise<HouseholdKeys | null> {
-  // 自分がオーナーに戻っただけなら、聞くまでもない。鍵を開けば、自分の控えで分かる
-  if (returnedOwner(found, held)?.account === accountId && !isTakenAfter(found, held)) return null;
   let before = held;
   if (held) {
     requireNoOlderKey(found, held);
