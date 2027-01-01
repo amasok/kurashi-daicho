@@ -135,7 +135,8 @@ export function MonthScreen({
                 )}
                 <ActiveConditions narrowed={narrowed} text="しぼった分だけで計算しています。" />
                 <Dividends dividends={dividends} Link={Link} />
-                {hasPaid && choice.rateNote}
+                {/* 入った分は、その日のレートで円にしてある */}
+                {(dividends.plannedRows.length > 0 || dividends.lacksDollars) && choice.rateNote}
               </section>
             )}
             {tasks.length > 0 && (
