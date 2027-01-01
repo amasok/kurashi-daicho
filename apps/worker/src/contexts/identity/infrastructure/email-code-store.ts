@@ -1,4 +1,9 @@
-import { countingPeriods, EMAIL_CODE, EMAIL_SENDS_PER_ADDRESS } from '@torisetsu/domain/identity';
+import {
+  CODE_FAILURE_ALARM,
+  countingPeriods,
+  EMAIL_CODE,
+  EMAIL_SENDS_PER_ADDRESS,
+} from '@torisetsu/domain/identity';
 import { and, eq, gt, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { CodeAttempt, EmailCodeStore, EmailLimits } from '../application/ports.ts';
@@ -9,6 +14,8 @@ import { emailCodes, emailSends } from './schema.ts';
 const ALL = 'all';
 /** 許可していないアドレスの申し込みの数。上限には使わない */
 const DENIED = 'denied';
+/** コードの間違いが続いたことを、その日に運営者に知らせた印 */
+const ALARMED = 'code-failures';
 
 export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeStore {
   const db = drizzle(d1);
@@ -42,8 +49,9 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
     },
 
     async consumeCode(attempt) {
-      const [, [checked]] = await db.batch([
+      const [, alarmed, [checked]] = await db.batch([
         countFailure(attempt),
+        markAlarm(attempt),
         // 回数を確かめるのと、数えるか使い捨てにするのを、1 つの文で行う
         db
           .update(emailCodes)
@@ -54,12 +62,16 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
           .where(and(usable(attempt), or(not(matches(attempt)), failuresLeft(attempt.now))))
           .returning({ emailHmac: emailCodes.emailHmac, used: emailCodes.used }),
       ]);
-      return checked?.used ? checked.emailHmac : undefined;
+      return {
+        emailHmac: checked?.used ? checked.emailHmac : undefined,
+        alarming: alarmed.length > 0,
+      };
     },
 
     async checkCode(attempt) {
-      const [, , [found]] = await db.batch([
+      const [, alarmed, , [found]] = await db.batch([
         countFailure(attempt),
+        markAlarm(attempt),
         db
           .update(emailCodes)
           .set({ failures: sql`${emailCodes.failures} + 1` })
@@ -69,7 +81,7 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
           .from(emailCodes)
           .where(codeAccepted(attempt)),
       ]);
-      return found?.emailHmac;
+      return { emailHmac: found?.emailHmac, alarming: alarmed.length > 0 };
     },
   };
 
@@ -85,6 +97,27 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
         target: [emailSends.scope, emailSends.period],
         set: { failures: sql`${emailSends.failures} + 1` },
       });
+  }
+
+  /**
+   * いま数えた間違いで、決めた数に達していたら印を置く。置けるのは 1 日に 1 度だけで、置いた要求だけが
+   * 知らせる。`countFailure` の次に、コードの数が増える前に行う。許可の有無では、文も読む行も変えない。
+   * 全部の行を足すのは、間違いを数えたときだけで、印を置いた後は足さない
+   */
+  function markAlarm(attempt: CodeAttempt) {
+    const { day } = countingPeriods(attempt.now);
+    const ofDay = eq(emailSends.period, day.name);
+    const marked = sql`EXISTS (SELECT 1 FROM ${emailSends} WHERE ${and(eq(emailSends.scope, ALARMED), ofDay)})`;
+    const ofAddress = sql`(SELECT ${emailSends.failures} FROM ${emailSends} WHERE ${and(eq(emailSends.scope, emailCodes.emailHmac), ofDay)})`;
+    const ofAll = sql`(SELECT sum(${emailSends.failures}) FROM ${emailSends} WHERE ${ofDay})`;
+    const reached = sql`CASE WHEN ${marked} THEN 0 WHEN ${ofAddress} >= ${CODE_FAILURE_ALARM.perAddress} THEN 1 ELSE ${ofAll} >= ${CODE_FAILURE_ALARM.total} END`;
+    return db
+      .insert(emailSends)
+      .select(
+        sql`SELECT ${ALARMED}, ${day.name}, 0, 0, ${day.endsAt} FROM ${emailCodes} WHERE ${and(usable(attempt), not(matches(attempt)), reached)}`,
+      )
+      .onConflictDoNothing()
+      .returning({ scope: emailSends.scope });
   }
 }
 

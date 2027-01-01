@@ -6,4 +6,6 @@ export const NOTICE_SENDS_PER_ADDRESS = {
   perImportantKind: 2,
   /** 鍵は変わっていない知らせの数。ほかの知らせの数には入れない */
   later: 1,
+  /** コードの間違いが続いた知らせの数。だれでも出させられるので、ほかの知らせの数には入れない */
+  codeFailures: 1,
 } as const;

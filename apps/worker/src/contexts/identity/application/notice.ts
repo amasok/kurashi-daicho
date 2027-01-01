@@ -36,6 +36,17 @@ export async function sendNotice(
   await deps.notices.remove(notice.id);
 }
 
+/**
+ * コードの間違いが続いたことを、運営者に知らせる。運営者がいなければ、何もしない。
+ * DB には置かないので、枠がないか送れなければ、送り直さない
+ */
+export async function alertOperator(deps: NoticeDependencies): Promise<void> {
+  const operator = await deps.allowedPeople.findOperator();
+  if (operator !== undefined) {
+    await sendNotice(deps, newNotice('code-failures', operator, deps.now()));
+  }
+}
+
 /** @param reportFailure 1 通ずつの失敗。残りは続ける */
 export async function resendNotices(
   deps: NoticeDependencies,
