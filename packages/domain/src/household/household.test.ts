@@ -3,12 +3,46 @@ import {
   canInHousehold,
   canWithProduct,
   type HouseholdAction,
+  looksLikeWord,
+  looksSame,
   type OwnedAction,
   parseHouseholdName,
   shownHouseholdName,
 } from './index.ts';
 
 describe('名前', () => {
+  it.each([
+    '\u200B',
+    '\u2060',
+    '\u3164',
+    '\u115F',
+    '\u180E',
+    '\uFEFF',
+    '\uFE0F',
+    '\uFFF9',
+    '\u2800',
+    '\u{E0061}',
+    '\u3000',
+  ])('見えない文字 (%j) を足しても、同じ名前に見える', (unseen) => {
+    for (const name of [`あおい${unseen}`, `${unseen}あおい`, `あ${unseen}おい`]) {
+      expect(looksSame(name, 'あおい')).toBe(true);
+      expect(looksLikeWord(name, 'あおい')).toBe(true);
+    }
+  });
+
+  it('書き方だけが違う名前も同じに見え、違う名前と、開けない名前は分ける', () => {
+    expect(looksSame('ＡＯＩ', 'AOI')).toBe(true);
+    expect(looksSame('か\u200B\u3099', 'が')).toBe(true);
+    expect(looksSame('あおい', 'あおいろ')).toBe(false);
+    expect(looksSame(null, 'あおい')).toBe(false);
+    expect(looksSame(null, null)).toBe(true);
+  });
+
+  it('絵文字をつなぐ文字は、入れた名前にも、届いた名前にも残す', () => {
+    const family = 'みどり家👨\u200D👩\u200D👧';
+    expect([parseHouseholdName(family), shownHouseholdName(family)]).toEqual([family, family]);
+  });
+
   it('前後の空白を除き、1 行にする', () => {
     expect(parseHouseholdName('  みどり家\n')).toBe('みどり家');
     expect(parseHouseholdName('あおい\r\nそら')).toBe('あおい そら');

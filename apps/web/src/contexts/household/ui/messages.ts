@@ -1,5 +1,6 @@
 import {
   type HouseholdRole,
+  looksSame,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
   MAX_JOINED_HOUSEHOLDS,
@@ -169,7 +170,7 @@ export const personText = (
   { accountId, name, confirmedAt }: KnownPerson,
   people: readonly KnownPerson[],
 ): string =>
-  people.some((other) => other.accountId !== accountId && other.name === name)
+  people.some((other) => other.accountId !== accountId && looksSame(other.name, name))
     ? `${name}（${dateText(confirmedAt)}に確かめました）`
     : name;
 
@@ -181,7 +182,8 @@ export const isNameShared = (
   members.some(
     (other) =>
       other.accountId !== accountId &&
-      (other.name === name || (confirmedName !== null && other.confirmedName === confirmedName)),
+      (looksSame(other.name, name) ||
+        (confirmedName !== null && looksSame(other.confirmedName, confirmedName))),
   );
 
 /**

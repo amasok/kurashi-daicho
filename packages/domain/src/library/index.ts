@@ -546,6 +546,7 @@ export {
   type LinkInput,
   linksOf,
   oneLine,
+  visibleText,
   removeLink,
   replaceLink,
 } from './links.ts';

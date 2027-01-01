@@ -119,7 +119,7 @@ function Urgent({
               : 'そろそろ手続きが要ります'}
         </span>
         <strong>
-          {`${oneLine(calledName(product))}の${oneLine(deadline.name)}\u3000`}
+          {`${calledName(product)}の${oneLine(deadline.name)}\u3000`}
           <span className="whole">{daysLeftText(deadline.daysLeft)}</span>
         </strong>
         <span>{[dateText(deadline.dueOn), vaultNameOf(entry)].filter(Boolean).join('\u3000')}</span>

@@ -21,7 +21,7 @@ export interface StoredProduct {
   readonly record: string | null;
   /** 入れた人。共有の保管庫のときだけ */
   readonly createdBy?: string;
-  /** 別の保管庫へ移したものなら、移した先 */
+  /** 別の保管庫へ移したもので、読む人が移した先を開けるなら、移した先 */
   readonly movedTo?: ProductKey;
 }
 
@@ -163,7 +163,7 @@ export type FileRefusalReason =
 export interface ProductStore {
   /**
    * `after` より後の変更。保管庫を開けなければ undefined
-   * @param withMoves 自分だけの保管庫でも、移した先を返す。共有の保管庫では、いつも返す
+   * @param withMoves 自分だけの保管庫でも、移した先を返す。共有の保管庫では、いつも返す。どちらも、移した先を開けるときだけ
    */
   list(
     session: OpenSession,

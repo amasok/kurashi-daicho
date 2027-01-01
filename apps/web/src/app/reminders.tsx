@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { HouseholdState } from '../contexts/household/index.ts';
-import { PERSONAL_NAME, vaultTitle } from '../contexts/household/ui/messages.ts';
+import { PERSONAL_NAME, sharedVaultName, vaultTitle } from '../contexts/household/ui/messages.ts';
 import { deviceLabel } from '../contexts/identity/infrastructure/browser.ts';
 import type { Reminder, ReminderState } from '../contexts/reminder/index.ts';
 import { ReminderSection } from '../contexts/reminder/ui/reminder-section.tsx';
@@ -24,8 +24,8 @@ export function Reminders({
 }) {
   const known = typeof list === 'object' ? list.households : [];
   const vaults = openedIds.map((id) => {
-    const found = known.find((household) => household.id === id);
-    const shared = found?.name ?? vaultTitle({ name: null });
+    const name = known.find((household) => household.id === id)?.name ?? null;
+    const shared = name === null ? vaultTitle({ name }) : sharedVaultName(name);
     return { id, name: id === personalId ? PERSONAL_NAME : shared };
   });
   const isApple = ['iphone', 'ipad'].includes(deviceLabel());

@@ -26,7 +26,7 @@ import {
 } from '../src/contexts/library/application/dividends.ts';
 import type { AssetFilter, Holder } from '../src/contexts/library/application/ports.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
-import { shortYen } from '../src/contexts/library/ui/messages.ts';
+import { shortYen } from '../src/contexts/library/ui/dividend-months.tsx';
 
 const day = (text: string) => text as CalendarDate;
 const TODAY = day('2026-06-15');

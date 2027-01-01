@@ -1,3 +1,4 @@
+import { oneLine } from '@torisetsu/domain/library';
 import {
   type ReactNode,
   useEffect,
@@ -451,7 +452,7 @@ function LostBar({ library, lost }: { library: Library; lost: LibraryState['lost
         <div className="connection">
           <p>
             <strong>見つからない書類を外しました</strong>
-            {lost.map(({ product, document }) => `${product}の${document}`).join('、')}
+            {lost.map(({ product, document }) => oneLine(`${product}の${document}`)).join('、')}
             。もう一度足してください
           </p>
           <button type="button" className="button" onClick={library.dismissLost}>

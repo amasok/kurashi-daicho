@@ -11,7 +11,11 @@ import {
   type VaultChoice,
   writableVaults,
 } from '../src/contexts/library/application/state.ts';
-import { vaultTitle as householdTitle } from '../src/contexts/household/ui/messages.ts';
+import {
+  isNameShared,
+  personText as knownText,
+  vaultTitle as householdTitle,
+} from '../src/contexts/household/ui/messages.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../src/contexts/library/index.ts';
 import {
   creatorText,
@@ -319,6 +323,38 @@ describe('文', () => {
     const same = [AOI, SORA, { ...UMI, name: 'あおい', joinedAt: Date.UTC(2026, 0, 2, 3) }];
     expect(viewersText({ ...vault, people: same })).toContain('あおい（2026年1月2日に参加）');
   });
+
+  it.each(['\u200B', '\u2060', '\u3164'])(
+    '見えない文字 (%j) を足した同じ名前にも、日付を添える。名前そのものは変えない',
+    (unseen) => {
+      const at = Date.UTC(2026, 0, 2, 3);
+      const fake = `あおい${unseen}`;
+      const people = [AOI, SORA, { ...UMI, name: fake, joinedAt: at }];
+      expect(viewersText({ ...vault, people })).toContain(`${fake}（2026年1月2日に参加）`);
+      expect(viewersText({ ...vault, people })).toMatch(/、あおい（.*に参加）、/);
+
+      const known = (accountId: string, name: string) => ({ accountId, name, confirmedAt: at });
+      const both = [known('aoi', 'あおい'), known('umi', fake)];
+      for (const one of both) expect(knownText(one, both)).toMatch(/に確かめました）$/);
+
+      const member = (accountId: string, name: string, confirmedName: string | null) =>
+        ({ accountId, name, confirmedName }) as Parameters<typeof isNameShared>[1][number];
+      const shared = (...members: ReturnType<typeof member>[]) =>
+        members.map((one) => isNameShared(one, members));
+      expect(shared(member('aoi', 'あおい', null), member('umi', fake, null))).toEqual([
+        true,
+        true,
+      ]);
+      expect(shared(member('aoi', 'そら', 'あおい'), member('umi', 'うみ', fake))).toEqual([
+        true,
+        true,
+      ]);
+      expect(shared(member('aoi', 'あおい', null), member('umi', 'うみ', null))).toEqual([
+        false,
+        false,
+      ]);
+    },
+  );
 
   it('「あなた」と名乗る人を、自分と見分けられる', () => {
     const people = [AOI, SORA, { ...UMI, name: 'あなた', joinedAt: Date.UTC(2026, 0, 2, 3) }];

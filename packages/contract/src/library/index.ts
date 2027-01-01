@@ -61,7 +61,7 @@ export const productStateSchema = z.union([
   z.object({
     ...productStateShape,
     record: z.null(),
-    /** 移した先。端末は、いま鍵を持っている保管庫のときだけ従う */
+    /** 移した先。そこを開ける人にだけ返す。端末は、いま鍵を持っている保管庫のときだけ従う */
     movedTo: z.object({ vaultId: idSchema, productId: idSchema }).optional(),
   }),
 ]);

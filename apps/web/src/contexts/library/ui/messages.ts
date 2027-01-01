@@ -1,4 +1,4 @@
-import { looksLikeWord } from '@torisetsu/domain/household';
+import { looksLikeWord, looksSame } from '@torisetsu/domain/household';
 import {
   type Schedule,
   dateInJapan,
@@ -337,17 +337,6 @@ export const everyText = (months: number): string =>
 /** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
 export const priceText = (price: number, digits = 4): string =>
   `${price.toLocaleString('ja-JP', { maximumFractionDigits: digits })}円`;
-/**
- * 狭い所に出す、およその円。「980」「0.3万」「1.2万」「35万」「1.2億」。数字は 3 つまで。正確な額は、必ず別に出す
- * @returns 数と、その単位
- */
-export function shortYen(yen: number): readonly [value: string, unit: '' | '万' | '億'] {
-  if (yen < 1000) return [String(yen), ''];
-  // 四捨五入して 1000 万になるものも、億にする
-  const [size, unit] = yen < 9_995_000 ? ([1e4, '万'] as const) : ([1e8, '億'] as const);
-  const value = yen / size;
-  return [String(Number(value.toFixed(value < 9.95 ? 1 : 0))), unit];
-}
 /** 差。増えたら「+」を付ける */
 export const signedPriceText = (price: number): string =>
   `${price.toLocaleString('ja-JP', { signDisplay: 'exceptZero' })}円`;
@@ -1224,7 +1213,7 @@ export function sideText(
     case 'document': {
       const document = conflict[side];
       return document && document.deletedAt === undefined
-        ? linesOf(document.name, itsWarrantyText(document, sides, conflict[opposite]))
+        ? linesOf(oneLine(document.name), itsWarrantyText(document, sides, conflict[opposite]))
         : 'なし';
     }
     case 'link': {
@@ -1426,9 +1415,9 @@ export function dateTimeText(time: number, now = new Date()): string {
   return `${date} ${clock}`;
 }
 
-/** 呼び名。なければ、製品の名前 */
+/** 呼び名。なければ、製品の名前。文の中にも出すので、1 行にする */
 export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'>): string =>
-  nickname ?? name;
+  oneLine(nickname ?? name);
 
 const PERSONAL_VAULT = '自分';
 const UNKNOWN_PERSON = '名前を開けない人';
@@ -1450,7 +1439,7 @@ export const vaultName = ({
 export const vaultChoiceText = (vault: VaultChoice): string =>
   vault.isPersonal
     ? `${PERSONAL_VAULT}（あなただけ）`
-    : vault.name === null || looksLikeWord(vault.name, PERSONAL_VAULT)
+    : vault.name === null
       ? vaultName(vault)
       : `${vault.name}（共有）`;
 
@@ -1483,7 +1472,7 @@ export function personText(person: VaultPerson, people: readonly VaultPerson[]):
   if (person.isSelf) return SELF;
   const name = person.name ?? UNKNOWN_PERSON;
   const isSame = people.some(
-    (other) => other.accountId !== person.accountId && other.name === person.name,
+    (other) => other.accountId !== person.accountId && looksSame(other.name, person.name),
   );
   if (!isSame && !looksLikeWord(name, SELF)) return name;
   const joined = new Date(person.joinedAt).toLocaleDateString('ja-JP', { dateStyle: 'long' });
@@ -1546,11 +1535,11 @@ export function viewOnlyText({ people }: Pick<VaultChoice, 'people'>): string {
 
 /** 製品の名前と型番 */
 export const modelTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>
-  model === undefined ? name : `${name} ${model}`;
+  oneLine(model === undefined ? name : `${name} ${model}`);
 
 /** 一覧などで、1 つの製品を表す文 */
 export const productTitle = (product: Pick<Product, 'nickname' | 'name' | 'model'>): string =>
-  product.nickname ?? modelTitle(product);
+  product.nickname === undefined ? modelTitle(product) : calledName(product);
 
 /** 直せない理由 */
 export const LOCKED = {

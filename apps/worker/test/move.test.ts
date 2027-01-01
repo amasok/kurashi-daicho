@@ -167,14 +167,14 @@ describe('移す', () => {
 
 describe('移した先を返す', () => {
   it('共有の保管庫ではいつも返す。自分だけの保管庫では、頼まれたときだけ返す', async () => {
-    const { owner, guest, vault } = await withVaults();
+    const { guest, vault } = await withVaults();
     const [mine, ours] = [await guest.own.add(), await guest.shared.add()];
     const into = guest.own.newMove(guest.shared);
     expect((await guest.own.move(mine, into)).status).toBe(204);
     const out = takeOut(guest, ours);
     expect((await out.send()).status).toBe(204);
 
-    expect(await owner.shared.find(ours)).toMatchObject({
+    expect(await guest.shared.find(ours)).toMatchObject({
       record: null,
       movedTo: { vaultId: guest.own.vaultId, productId: out.body.to.productId },
     });
@@ -192,6 +192,83 @@ describe('移した先を返す', () => {
     const response = await guest.person.browser.get(`${path}?after=0&moves=1`);
     const { products } = listProductsResponseSchema.parse(await response.json());
     expect(products.find(({ id }) => id === purged)).not.toHaveProperty('movedTo');
+  });
+
+  it('移した先を開けない人には返さず、完全に消したものと同じに見せる', async () => {
+    const { owner, guest, third } = await withVaults();
+    const [ours, purged] = [await guest.shared.add(), await guest.shared.add()];
+    await setRole(third, 'view');
+    const { send, body } = takeOut(guest, ours);
+    expect((await send()).status).toBe(204);
+    await guest.shared.write(purged, 1, { deleted: true });
+    await guest.shared.purge(purged, 2);
+
+    for (const { shared } of [owner, third]) {
+      for (const query of ['', '&moves=1']) {
+        const { products } = await shared.page(0, query);
+        const [moved, gone] = [ours, purged].map((id) => products.find((it) => it.id === id));
+        expect(moved).toMatchObject({ id: ours, version: 2, record: null });
+        expect(Object.keys(moved ?? {})).toEqual(Object.keys(gone ?? {}));
+        expect(JSON.stringify(products)).not.toContain(body.to.vaultId);
+        expect(JSON.stringify(products)).not.toContain(body.to.productId);
+      }
+    }
+    expect(await guest.shared.find(ours)).toHaveProperty('movedTo', {
+      vaultId: guest.own.vaultId,
+      productId: body.to.productId,
+    });
+  });
+
+  it('別の共有の保管庫へ移したものは、そこにいま入っている人にだけ返す。見るだけの人にも返す', async () => {
+    const { owner, guest, third } = await withVaults();
+    const ours = await owner.shared.add();
+    const { id: club } = await owner.person.create();
+    await admit(owner.person, guest.person, 'view');
+    const to = new Library(owner.person.browser, club);
+    const body = owner.shared.newMove(to, 1, { event: newEvent() });
+    expect((await owner.shared.move(ours, body)).status).toBe(204);
+
+    const movedTo = { vaultId: club, productId: body.to.productId };
+    expect(await owner.shared.find(ours)).toHaveProperty('movedTo', movedTo);
+    expect(await guest.shared.find(ours)).toHaveProperty('movedTo', movedTo);
+    expect(await third.shared.find(ours)).not.toHaveProperty('movedTo');
+    await run(
+      'UPDATE household_members SET ended_at = 1 WHERE vault_id = ? AND account_id = ?',
+      club,
+      guest.id,
+    );
+    expect(await guest.shared.find(ours)).not.toHaveProperty('movedTo');
+  });
+
+  it.each([
+    ['開けない、自分だけの保管庫', false],
+    ['開ける、共有の保管庫', true],
+  ])('読む行は、移した先が%sでも、移したもの 1 つにつき 4 行まで', async (_, isOpen) => {
+    const { DB, read } = meteredD1(env.DB);
+    const { owner, guest } = await withVaults({ DB });
+    const ids = await Promise.all([1, 2, 3, 4].map(() => guest.shared.add()));
+    const rowsOf = async () => {
+      const before = read();
+      await owner.shared.page();
+      return read() - before;
+    };
+    for (const id of ids) {
+      await guest.shared.write(id, 1, { deleted: true });
+    }
+    for (const id of ids.slice(2)) await guest.shared.purge(id, 2);
+    const to = isOpen ? (await owner.person.create()).id : guest.own.vaultId;
+    const purged = await rowsOf();
+    for (const id of ids.slice(0, 2)) {
+      await run('UPDATE products SET record = NULL WHERE id = ?', id);
+      await run(
+        'INSERT INTO product_moves VALUES (?, ?, ?, ?)',
+        guest.shared.vaultId,
+        id,
+        to,
+        crypto.randomUUID(),
+      );
+    }
+    expect((await rowsOf()) - purged).toBeLessThanOrEqual(2 * 4);
   });
 });
 

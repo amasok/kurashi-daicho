@@ -5,6 +5,10 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
+import { Reminders } from '../src/app/reminders.tsx';
+import { DeletedScreen } from '../src/contexts/library/ui/deleted.tsx';
+import { DocumentScreen } from '../src/contexts/library/ui/document.tsx';
+import { calledName, modelTitle, productTitle } from '../src/contexts/library/ui/messages.ts';
 import { LotScreen } from '../src/contexts/library/ui/asset-form.tsx';
 import { CareRecordScreen, CareTaskScreen } from '../src/contexts/library/ui/care-form.tsx';
 import { DeadlineScreen } from '../src/contexts/library/ui/deadline-form.tsx';
@@ -178,4 +182,38 @@ describe('画面ごとの決まり', () => {
     const page = shown(VehicleScreen, {}, entryOf(HOME));
     expect(page.heading).toBe('車両情報を入れられるのは、車だけです');
   });
+});
+
+describe('名前にある、文字の向きを変える文字と改行', () => {
+  const name = '架空の\u202E車\n「全部」を消しました';
+  const plain = '架空の 車 「全部」を消しました';
+
+  it('文の中に出す名前からは除く', () => {
+    expect(calledName({ name })).toBe(plain);
+    expect(calledName({ name: '車', nickname: name })).toBe(plain);
+    expect(modelTitle({ name, model: 'RC\u2066-9' })).toBe(`${plain} RC -9`);
+    expect(productTitle({ name, model: 'RC-9' })).toBe(`${plain} RC-9`);
+    expect(productTitle({ name: '車', nickname: name })).toBe(plain);
+  });
+
+  it('書類の名前からも除く', () => {
+    const file = { id: id(1), key: 'A'.repeat(43), type: 'jpeg', size: 1, pages: 1 } as const;
+    const document = { id: id(2), type: 'manual', name, files: [file] } as const;
+    const open = entryOf({ ...BLANK, name, documents: [document] });
+    const gone = entryOf({ ...BLANK, name, documents: [{ ...document, deletedAt: Date.now() }] });
+    const given = { delivery: 'now', viewOnly: false, documentId: document.id };
+    expect(shown(DocumentScreen, given, open).heading).toBe(`${plain}の${plain}`);
+    expect(shown(DeletedScreen, given, gone).html).toContain(`${plain}の${plain} を戻す`);
+  });
+});
+
+it('お知らせの設定でも、「自分」に見える共有の保管庫を見分ける', () => {
+  const household = { list: { households: [{ id: 'club', name: '自分\u200B' }] } };
+  const state = {
+    ...{ status: 'ready', remembered: true, permission: 'granted', on: true, muted: [] },
+    ...{ broken: false, names: false, busy: false, problem: null, answered: true },
+  };
+  const given = { household, state, personalId: 'mine', openedIds: ['mine', 'club'] };
+  const { html } = shown(Reminders, { ...given, online: true, installGuide: null }, null);
+  expect(html.match(/自分（共有）/g)).toHaveLength(1);
 });

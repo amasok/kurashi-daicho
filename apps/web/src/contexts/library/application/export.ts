@@ -45,6 +45,7 @@ import {
   withoutBefore,
   WRAPPER_NAMES,
   unknownPayments,
+  visibleText,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText, textOf } from './asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
@@ -333,7 +334,7 @@ const pathsIn = ({ planned }: Folder): Paths =>
 /** 同じ名前には、後のものから番号を付ける */
 export function distinctNames(names: readonly string[]): string[] {
   const taken = new Set<string>();
-  return names.map((name) => unused(name, taken));
+  return names.map((name) => unused(name, taken, '', visibleText));
 }
 
 const EXTENSIONS = { pdf: 'pdf', jpeg: 'jpg' };
@@ -347,11 +348,19 @@ function fileNames({ name, files }: ProductDocument, taken: Set<string>): string
   });
 }
 
-/** 大文字と小文字や、濁点の持ち方だけが違う名前も、同じとみなす端末がある */
-function unused(name: string, taken: Set<string>, extension = ''): string {
+/**
+ * 大文字と小文字や、濁点の持ち方だけが違う名前も、同じとみなす端末がある
+ * @param compared 比べる前に、名前から除くものがあるとき
+ */
+function unused(
+  name: string,
+  taken: Set<string>,
+  extension = '',
+  compared = (text: string) => text,
+): string {
   for (let count = 1; ; count += 1) {
     const candidate = `${count === 1 ? name : `${name} (${String(count)})`}${extension}`;
-    const key = candidate.normalize('NFKC').toLowerCase();
+    const key = compared(candidate).normalize('NFKC').toLowerCase();
     if (taken.has(key)) continue;
     taken.add(key);
     return candidate;
@@ -485,7 +494,7 @@ const COLUMNS: readonly {
       documentsInUse(product)
         .flatMap(({ type, name, files, warrantyId }) =>
           files.map((file) =>
-            `${DOCUMENT_NAMES[type]} ${name}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
+            `${DOCUMENT_NAMES[type]} ${oneLine(name)}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
           ),
         )
         .join('\n'),
@@ -847,10 +856,14 @@ const deadlineText = (deadline: ReturnType<typeof nearestDeadline>): string | un
 const howText = (how: string | undefined): string | undefined =>
   how !== undefined && isKnownHow(how) ? DISPOSAL_NAMES[how] : how;
 
-/** 式として動く文字で始まる値には、`'` を付ける。全角の記号も、式とみなす表計算がある */
+/**
+ * 式として動く文字で始まる値には、`'` を付ける。全角の記号も、式とみなす表計算がある。
+ * 先頭の空白と見えない文字は、読み込むときに除かれることがあるので、飛ばして確かめる
+ */
 function cell(value: string | number | undefined): string {
   if (value === undefined) return '';
   if (typeof value === 'number') return String(value);
-  const guarded = /^[=+\-@＝＋－＠\t\r\n]/.test(value) ? `'${value}` : value;
+  const guarded =
+    /^[=+\-@＝＋－＠]/.test(visibleText(value)) || /^[\t\r\n]/.test(value) ? `'${value}` : value;
   return `"${guarded.replaceAll('"', '""')}"`;
 }
