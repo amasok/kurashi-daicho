@@ -315,6 +315,8 @@ describe('信用できない入力', () => {
     const { owner, heir } = await setUpFamily(3);
     const before = await dump();
     const padding = (bytes: number) => ({ padding: 'x'.repeat(bytes) });
+    // 選ぶ要求は、名簿を添えるので、大きめの上限
+    expect((await sendChoice(owner, padding(39 * 1024))).status).toBe(400);
     expect((await sendChoice(owner, padding(41 * 1024))).status).toBe(413);
     expect((await sendOffer(heir, padding(9 * 1024))).status).toBe(413);
     expect((await sendTakeover(heir, padding(9 * 1024))).status).toBe(413);
@@ -462,6 +464,20 @@ describe('送っている間に、状態が変わる', () => {
     expect(await count('notices')).toBe(1);
   });
 
+  it('送り直しが先に届いたら、遅れて返った 1 通目は、日数を延ばさない', async () => {
+    const { server, owner, heir } = await setUpFamily(3);
+    const body = await newOffer(heir);
+    const start = server.time;
+    const subjects = duringMail(async () => {
+      server.time += DAY;
+      await runDaily(server);
+      server.time += DAY;
+    });
+    expect((await sendOffer(heir, body)).status).toBe(204);
+    expect(subjects.filter((subject) => subject === REQUESTED)).toHaveLength(2);
+    expect((await hostRow(owner.vault)).takeover_ready_at).toBe(start + DAY + TAKEOVER.wait);
+  });
+
   it('オーナーのアカウントが片付けで消えたら、30 日ではなく 7 日のまま', async () => {
     const { server, owner, heir } = await setUpFamily(3);
     const body = await newOffer(heir);
@@ -498,6 +514,19 @@ describe('時刻の境', () => {
     await env.DB.prepare('UPDATE sessions SET expires_at = expires_at + 1e12').run();
     await offer(heir);
     expect(subjects).toContain(REQUESTED);
+  });
+
+  it('送れないまま 7 日ちょうどになったら、片付けの前でも、次を申し出られる', async () => {
+    const { server, owner, heir } = await setUpFamily(3);
+    failMail();
+    await offer(heir);
+    const again = await newOffer(heir);
+    server.time += TAKEOVER.noticeWithin - 1;
+    await env.DB.prepare('UPDATE sessions SET expires_at = expires_at + 1e12').run();
+    expect((await sendOffer(heir, again)).status).toBe(409);
+    server.time += 1;
+    expect((await sendOffer(heir, again)).status).toBe(204);
+    expect(await hostRow(owner.vault)).toMatchObject({ takeover_id: again.id });
   });
 
   it('期限が切れて、片付けの前の申し出は、オーナーが開いても 1 行も書かない', async () => {
