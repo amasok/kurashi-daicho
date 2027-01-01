@@ -26,7 +26,7 @@ import type { AssetSearch } from './asset-filter.tsx';
 import { VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
 import type { MoneyChoice } from './money-choice.ts';
-import { historyPath, productPath } from './navigation.ts';
+import { historyPath, monthPath, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
 import { CARD_NOTE, priceShown } from './payment-currency.tsx';
 import { Icon } from './pictures.tsx';
@@ -171,6 +171,17 @@ function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
           </dl>
         )}
       <div className="list">
+        <ul className="rows">
+          <li>
+            <pane.navigation.Link to={monthPath()}>
+              <div>
+                <strong>今月のまとめ</strong>
+                <span>支払い・期限などを、月ごとに見る</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </pane.navigation.Link>
+          </li>
+        </ul>
         {isReady && isInDollars && (
           <div className="stack-tight">
             {rate ? (

@@ -50,6 +50,7 @@ import {
   toResponse,
 } from './cookies.ts';
 import {
+  alarmAfterResponse,
   fail,
   type IdentityEnv,
   refuseForToday,
@@ -89,6 +90,7 @@ export function identityRoutes() {
       c.var.identity,
       { ...body, cookie: emailCodeCookie(c) },
       sessionToken(c),
+      alarmAfterResponse(c),
     );
     if (!issued) return fail(c, 400, 'code_rejected');
     clearEmailCodeCookie(c);

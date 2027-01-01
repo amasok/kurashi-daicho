@@ -73,6 +73,8 @@ export interface AllowedPeople {
   find(emailHmac: string): Promise<AllowedBy | undefined>;
   /** いまのアドレスが秘密の値にあるアカウントの、開いたセッションか */
   isOperator(session: OpenSession, now: number): Promise<boolean>;
+  /** 運営者のアカウント。何人もいれば、いちばん先に登録した人。いなければ undefined */
+  findOperator(): Promise<string | undefined>;
   list(now: number): Promise<{
     readonly commanded: readonly { readonly email: EmailAddress; readonly emailHmac: string }[];
     /** 足した順 */
@@ -203,10 +205,17 @@ export interface EmailCodeStore {
   reserveSend(emailHmac: string, allowed: boolean, now: number): Promise<boolean>;
   /** 同じブラウザの前の申し込みを消し、新しい申し込みを置く */
   replaceRequest(request: EmailCodeRequest, previousCookieHash: string): Promise<void>;
-  /** 間違いを数えながら確かめる。合っていたら使い捨てにし、アドレスの HMAC を返す */
-  consumeCode(attempt: CodeAttempt): Promise<string | undefined>;
+  /** 間違いを数えながら確かめる。合っていたら使い捨てにする */
+  consumeCode(attempt: CodeAttempt): Promise<CheckedCode>;
   /** `consumeCode` と同じだが、合っていても使い捨てにしない。使うのは `AccountStore.changeEmail` */
-  checkCode(attempt: CodeAttempt): Promise<string | undefined>;
+  checkCode(attempt: CodeAttempt): Promise<CheckedCode>;
+}
+
+export interface CheckedCode {
+  /** コードを申し込んだアドレス。合っていなければ undefined */
+  readonly emailHmac: string | undefined;
+  /** 間違いが、運営者に知らせる数に達した。アプリ全体で、1 日 (UTC) に 1 度だけ true になる */
+  readonly alarming: boolean;
 }
 
 export interface AccountSummary {
@@ -488,6 +497,7 @@ export const NOTICE_KINDS = [
   'withdrawal-cancelled',
   'waitlist-approved',
   'agent-blocked',
+  'code-failures',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 

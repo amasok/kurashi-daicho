@@ -2,7 +2,7 @@ import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { NotChanged } from '../application/key-change.ts';
-import { sendNotice } from '../application/notice.ts';
+import { alertOperator, sendNotice } from '../application/notice.ts';
 import type { IdentityDependencies, Notice } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
 import { afterResponse } from './after-response.ts';
@@ -67,6 +67,14 @@ export function sendAfterResponse<E extends IdentityEnv>(
       afterResponse(() => sendNotice(identity, notice)).catch(reportMailFailure),
     );
   }
+}
+
+/** コードの間違いが続いたことを、応答の後に運営者に知らせる関数。応答からは、呼んだかどうかが分からない */
+export function alarmAfterResponse<E extends IdentityEnv>(c: Context<E>): () => void {
+  const { identity, reportMailFailure }: IdentityVariables = c.var;
+  return () => {
+    c.executionCtx.waitUntil(afterResponse(() => alertOperator(identity)).catch(reportMailFailure));
+  };
 }
 
 /** セッションがなければ 401、あっても状態が合わなければ 403 */
