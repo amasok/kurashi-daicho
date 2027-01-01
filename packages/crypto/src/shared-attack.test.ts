@@ -488,10 +488,10 @@ describe('名簿', () => {
     const { key, sealKey, own, others, other, members, seals } = await household();
     expect(seals.map(({ account }) => account)).toEqual(['account-member', 'account-other']);
     expect(seals.every((one) => one.seal.length === 61)).toBe(true);
-    expect(await openRoster(key, sealKey, asMember, own)).toEqual(members);
+    expect(await openRoster(key, sealKey, asMember, own)).toEqual({ members });
     const otherKey = await rosterSealKeyFrom(manager.publicKey, other);
     const asOther = { ...context, recipient: 'account-other' };
-    expect(await openRoster(key, otherKey, asOther, others)).toEqual(members);
+    expect(await openRoster(key, otherKey, asOther, others)).toEqual({ members });
   });
 
   it('VK を持つだけの人が、人を足した名簿を断る', async () => {
@@ -593,14 +593,16 @@ describe('名簿', () => {
     publicKey.fill(0);
     const { roster, seals } = await pending;
     const sealed = { roster, seal: seals[0]?.seal ?? new Uint8Array() };
-    expect(await openRoster(key, sealKey, asMember, sealed)).toEqual([manager, member]);
+    expect(await openRoster(key, sealKey, asMember, sealed)).toEqual({
+      members: [manager, member],
+    });
   });
 
   it('オーナーの引き継ぎ: 名簿で知った公開鍵だけで、新しいオーナーから VK を受け取れる', async () => {
     const { pairs, key, sealKey, own, other } = await household();
     const roster = await openRoster(key, sealKey, asMember, own);
-    const next = roster.find(({ account }) => account === 'account-other');
-    const recipient = roster.find(({ account }) => account === 'account-member');
+    const next = roster.members.find(({ account }) => account === 'account-other');
+    const recipient = roster.members.find(({ account }) => account === 'account-member');
     if (!next || !recipient) throw new Error('名簿にいない');
 
     const wrapContext = { account: 'account-member', target: 'vault-1', version: 4 };
