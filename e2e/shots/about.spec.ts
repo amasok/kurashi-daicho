@@ -34,8 +34,8 @@ const product: Product = {
   purchasedOn: day(-170),
   price: 24800,
   warranties: [
-    { id: id(), type: 'maker', months: 12 },
-    { id: id(), type: 'extended', months: 60 },
+    { id: id(), type: 'maker', months: 12, name: '本体' },
+    { id: id(), type: 'extended', months: 60, name: '内釜' },
   ],
 };
 const washer: Product = {
@@ -270,13 +270,19 @@ const withoutMenu = (page: Page) =>
   });
 
 /** `from` の上の端から `to` の下の端までを、画面の幅のまま撮る */
-async function strip(page: Page, from: Locator, to = from, above = 16): Promise<Buffer> {
+async function strip(
+  page: Page,
+  from: Locator,
+  to = from,
+  above = 16,
+  below = 16,
+): Promise<Buffer> {
   await withoutMenu(page);
   const [top, bottom] = await Promise.all([from.boundingBox(), to.boundingBox()]);
   if (!top || !bottom) throw new Error('撮る所がない');
   const scrolled = await page.evaluate(() => window.scrollY);
   const y = Math.max(0, top.y + scrolled - above);
-  const height = bottom.y + scrolled + bottom.height + 16 - y;
+  const height = bottom.y + scrolled + bottom.height + below - y;
   return page.screenshot({ fullPage: true, clip: { x: 0, y, width: 390, height } });
 }
 
@@ -313,7 +319,7 @@ test('紹介のページの写真を撮る', async ({ browser }) => {
     'product',
     page,
     page.locator('.picture').first().locator('..'),
-    page.getByRole('link', { name: '説明書を開く' }),
+    page.locator('.deadline').first(),
     0,
   );
 
@@ -352,15 +358,23 @@ test('紹介のページの写真を撮る', async ({ browser }) => {
     'assets',
     page,
     page.locator('.totals').first(),
-    page.locator('.asset-groups').first(),
+    page.getByRole('group', { name: '内訳のヒートマップ' }),
     0,
+    4,
   );
   await page.goto('/');
   await tab(page, 'お金').click();
   await page.getByText('資産', { exact: true }).first().click();
   await tab(page, '配当・利子の予定').click();
   await expect(title(page, '配当・利子の予定')).toBeVisible();
-  await shoot('dividends', page, page.locator('.totals').first(), page.locator('.month-bars'), 0);
+  await shoot(
+    'dividends',
+    page,
+    page.locator('.totals').first(),
+    page.locator('.month-bars'),
+    0,
+    4,
+  );
 
   await page.goto('/');
   await startNew(page, 'リマインダー');

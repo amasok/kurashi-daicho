@@ -1216,6 +1216,14 @@
   overflow-wrap: anywhere;
 }
 
+/* 「今月のまとめ」の、月を移るところ */
+.month-switch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .month-head {
   display: flex;
   flex-wrap: wrap;

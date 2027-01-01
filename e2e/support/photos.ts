@@ -220,7 +220,7 @@ export async function colorsAt(
 
 /** 写真のページから、書類を足す画面を開く */
 export async function openNewDocument(page: Page): Promise<void> {
-  await page.getByRole('link', { name: /書類を足す/ }).click();
+  await page.getByRole('link', { name: /^書類を足す/ }).click();
   await expect(page.getByRole('heading', { name: '書類を足す' })).toBeVisible();
 }
 

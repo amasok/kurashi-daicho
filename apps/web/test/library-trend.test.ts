@@ -444,7 +444,7 @@ describe('しぼる', () => {
       { type: 'gold' },
     );
     const split = splitLot(
-      bought.product,
+      bought.product as Product,
       { id: LOT, on: day('2026-05-10'), count: 1, weight: 100, into: 5 },
       1,
     );

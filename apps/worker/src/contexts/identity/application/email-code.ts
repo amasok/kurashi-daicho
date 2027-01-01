@@ -95,15 +95,18 @@ export async function verifyEmailCode(
   >,
   input: { requestId: string; code: string; cookie: string | undefined },
   previousToken: string | undefined,
+  /** 間違いが、運営者に知らせる数に達したときに呼ぶ */
+  alarm: () => void,
 ): Promise<IssuedSession<RegistrationSession | KeyPendingSession> | undefined> {
   if (input.cookie === undefined) return undefined;
   const now = deps.now();
-  const emailHmac = await deps.emailCodes.consumeCode({
+  const { emailHmac, alarming } = await deps.emailCodes.consumeCode({
     requestId: input.requestId,
     cookieHash: await hashToken(input.cookie),
     codeHmac: await deps.protector.codeHmac(input.requestId, input.code),
     now,
   });
+  if (alarming) alarm();
   if (emailHmac === undefined || !(await deps.allowedPeople.find(emailHmac))) return undefined;
 
   const account = await deps.accounts.findByEmail(emailHmac, now);
