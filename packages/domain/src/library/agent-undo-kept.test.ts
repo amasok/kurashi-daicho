@@ -5,7 +5,7 @@ import { withHighDividend } from './dividend-record.ts';
 import { addEntry, removeDeadline } from './entries.ts';
 import { addPurchase } from './purchases.ts';
 import { latestRound, readSignalSchedule, restoredSchedule } from '../reminder/index.ts';
-import type { Schedule } from './product.ts';
+import type { ProductLink, Schedule } from './product.ts';
 import { editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { keysOfGroups, undoGroups, undone, undoPlan } from './agent-undo.ts';
 import { setBalance } from './balance.ts';
@@ -197,7 +197,7 @@ describe('リマインダーの予定', () => {
 
 describe('数の上限と、つながり', () => {
   it('ほかのリンクがあっても、消したリンクと、直したリンクを戻せる', () => {
-    const link = (number: number) => ({
+    const link = (number: number): ProductLink => ({
       ...{ id: id(300 + number), type: 'other', name: `資料${String(number)}` },
       url: 'https://example.com/a',
     });
