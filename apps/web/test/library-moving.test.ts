@@ -632,6 +632,56 @@ describe('移された記録の、送っていない変更', () => {
     },
   );
 
+  describe('移した先を開けず、移した先が返らないとき', () => {
+    /** 受け取る前に、元の印から移した先を除く。サーバーは、開けない人にそう返す */
+    async function hidden(access = everyAccess(), change = true) {
+      const id = await place(household, jsonOf('架空の炊飯器', { note: '元のメモ' }));
+      const away = await phone({ access });
+      const near = await phone();
+      if (change) {
+        shared.offline = true;
+        await edit(away.library, '架空の炊飯器', { model: 'RC-9' });
+        await away.device.idle();
+        shared.offline = false;
+      }
+      await near.library.move(find(near.library, '架空の炊飯器'), personal.id);
+      await near.device.idle();
+      shared.place({ ...{ id, version: 2, changedAt: shared.time, record: null } });
+      for (const { id: moved } of live(mine)) mine.products.delete(moved);
+      return { id, away };
+    }
+
+    it('送っていない変更がなければ、消えた記録として片付ける', async () => {
+      const { away } = await hidden(everyAccess(), false);
+      await back(away);
+      expect(away.library.state()).toMatchObject({ entries: [], unsent: 0, sendProblem: null });
+    });
+
+    it('送っていない変更は残し、登録し直すか捨てるかを選べる', async () => {
+      const { id, away } = await hidden();
+      await back(away);
+      const { waiting } = find(away.library, '架空の炊飯器');
+      expect(waiting).toMatchObject({ step: 'gone' });
+      expect(live(shared)).toEqual([]);
+      expect(await away.library.registerAgain(id, waiting?.seen ?? '')).toBeNull();
+      await away.device.idle();
+      const [again] = live(shared);
+      expect(again?.id).not.toBe(id);
+      expect(await plainOf(household, again ?? expect.fail())).toContain('RC-9');
+      expect(away.library.state().unsent).toBe(0);
+    });
+
+    it('直している間に移されていたら、保存で「なくなった」と返す', async () => {
+      const id = await place(household, jsonOf('架空の炊飯器'));
+      const away = await phone();
+      const editor = away.library.edit(find(away.library, '架空の炊飯器').id);
+      shared.place({ ...{ id, version: 2, changedAt: shared.time, record: null } });
+      await back(away);
+      const saved = await editor.save({ ...toInput(editor.start), model: 'RC-9' });
+      expect(saved).toEqual({ status: 'gone' });
+    });
+  });
+
   it('同じ保管庫の別の記録へ移したと言われても、黙ってまとめない', async () => {
     const [id, unrelated] = [
       await place(personal, jsonOf('架空の炊飯器')),

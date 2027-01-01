@@ -125,7 +125,8 @@ export function productStore(
           .innerJoin(products, page.joined)
           .leftJoin(
             productMoves,
-            sql`${products.record} IS NULL AND ${productMoves.vaultId} = ${products.vaultId} AND ${productMoves.productId} = ${products.id}`,
+            // 移した先を開けない人には、消したものと同じに返す
+            sql`${products.record} IS NULL AND ${productMoves.vaultId} = ${products.vaultId} AND ${productMoves.productId} = ${products.id} AND ${access.vaultOpenable(session.accountId, sql`${productMoves.toVaultId}`)}`,
           )
           .where(and(page.fits, readable))
           .orderBy(products.change),
