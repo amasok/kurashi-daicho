@@ -91,7 +91,9 @@ Workers Paid にすると、Workers と D1 なども、枠を超えたときに�
 
 4. `whoami` に出るアカウントの ID と、`d1 create` に出る 2 つの `database_id` を控える。**どれも、リポジトリのファイルには書かない** (書くとテストが落ちる)。8 で GitHub に置く
 
-Worker・D1・R2 の名前は、自分のアカウントの中だけのものなので、このまま使える。R2 に足してはいけない設定と、ゾーンで切っておく機能 (Email Obfuscation など) と「Always Use HTTPS」は、[release.md](release.md) の「はじめの設定」の Cloudflare の所にある。ここで済ませておく。
+`whoami` にアカウントが 2 つ以上出たら、使うほうを決め、`d1 create` より前に `export CLOUDFLARE_ACCOUNT_ID=<その ID>` を動かす。5 と 6 のコマンドも、同じ端末で動かす。決めておかないと、別のアカウントに作ってしまったり、途中で止まったりする。
+
+Worker・D1・R2 の名前は、自分のアカウントの中だけのものなので、このまま使える。R2 に足してはいけない設定と、ゾーンで切っておく機能 (Email Obfuscation など) と「Always Use HTTPS」は、[release.md](release.md) の「はじめの設定」の Cloudflare の所にある。ここで済ませておく。ゾーンの設定は、同じドメインのほかのサイトにも効くので、あれば先に影響を確かめる。Workers をはじめて使うアカウントなら、ダッシュボードの「Workers & Pages」も一度開いておく。
 
 ## 4. メールを送れるようにする
 
@@ -105,7 +107,7 @@ Worker・D1・R2 の名前は、自分のアカウントの中だけのものな
 ### Cloudflare Email Sending
 
 1. ダッシュボードの「Compute」→「Email Service」→「Email Sending」の「Onboard Domain」で、送る元のドメインを選ぶ。DNS のレコードは Cloudflare が足す。DMARC のレコードがなければ、`p=reject` のものも足される。**同じドメインで、ほかのサービスからもメールを送っているなら**、先に [Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/) の DMARC の説明を読む
-2. 無料プランなら、「Email Routing」→「Destination Addresses」で、**自分のアドレス**を足し、届いたメールの「Verify email address」を押す。これをしないと、はじめのログインのコードが届かない
+2. 無料プランなら、「Email Routing」→「Destination Addresses」で、**自分のアドレス**を足し、届いたメールの「Verify email address」を押す。これをしないと、はじめのログインのコードが届かない。Email Routing のほうの「Onboard Domain」は要らない。押すと、ドメインに受信のための MX レコードが足される
 
 無料プランで、確認していないアドレスに送ろうとすると、コードも知らせも届かない。アプリの画面には、許可の有無が分からないように、送れたときと同じ文が出る。Worker のログには `mail_failed` とだけ残る。
 
@@ -153,7 +155,7 @@ Worker・D1・R2 の名前は、自分のアカウントの中だけのものな
 | `apps/worker/wrangler.jsonc` | `env` の `development` と `production` の両方で、`routes` の `pattern`、`PASSKEY_RP_ID`、`PASSKEY_ORIGINS` (`https://` から書く)、`VAPID_PUBLIC_KEY` (5 で出た、その環境の公開鍵) |
 | `.github/workflows/release.yml` | `host=` の 2 か所 |
 | `tools/deploy/config.test.ts` | 「パスキーは〜だけで使え」のテストの、2 つの名前。替えないと CI が落ちる |
-| `apps/web/about/index.html` | GitHub へのリンク 2 つを、自分の fork に (下の「ライセンス」)。「使ってみるには」の節 (試験中・料金・使える場所) も、公開中のアプリのことなので、自分に合わせる |
+| `apps/web/about/index.html` | GitHub へのリンク 2 つを、自分の fork に (下の「ライセンス」)。「使ってみるには」の節 (試験中・料金・使える場所) も、公開中のアプリのことなので、自分に合わせる。2 つのボタンと「招待した人だけが使えます」の文は残す。`e2e/about.spec.ts` が確かめているので、変えるならテストも直す |
 
 上の 3 つのファイルの名前は、まとめて替えられる。
 
@@ -184,7 +186,8 @@ Resend なら、この節は飛ばす。
 ### 確かめる
 
 ```sh
-npm run format:check && npm run typecheck && npm run lint && npm run build
+npm run format   # 名前の長さで、改行の位置が変わることがある
+npm run typecheck && npm run lint && npm run build
 npx vitest run tools/deploy
 (cd apps/worker && npx wrangler deploy --dry-run --env production)
 ```
@@ -193,7 +196,7 @@ npx vitest run tools/deploy
 
 ## 7. GitHub の守りを作る
 
-[release.md](release.md) の「はじめの設定」の GitHub の 1〜5 を、自分の fork で、**順番どおりに**行う。Environment (`development` と `production`)、`v*` のタグと `main` の守りなど。6 の `DEPLOY_ENABLED` は、まだ行わない。
+[release.md](release.md) の「はじめの設定」の GitHub の 1・2・4・5 を、自分の fork で、この順に行う。Environment (`development` と `production`)、`v*` のタグと `main` の守りなど。3 の秘密の値は次の「8. デプロイの鍵を渡す」で、6 の `DEPLOY_ENABLED` は「9. はじめてのデプロイ」で行う。**先に `DEPLOY_ENABLED` を入れない。** 守りのない Environment ができてしまう。
 
 その前に、fork に上流の `v*` のタグが写っていないかを見る。あれば消す。残っていると、同じ名前のタグで出せない。
 
