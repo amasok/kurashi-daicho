@@ -50,7 +50,7 @@ import {
   type OwnKeys,
   vaultAt,
 } from './keys.ts';
-import { isMovedBack, returnedOwner, withReturned } from './owners.ts';
+import { chainOf, isMovedBack, returnedOwner, withReturned } from './owners.ts';
 import { newEvent, openEvent, openName, sealName, UNKNOWN_EVENT } from './names.ts';
 import {
   type Approval,
@@ -73,7 +73,14 @@ import {
   newRequest,
   openFoundInvite,
 } from './requests.ts';
-import { authorOf, newRoster, nextRosterVersion, readRoster, withRoster } from './roster.ts';
+import {
+  authorOf,
+  newRoster,
+  nextRosterVersion,
+  openCurrentRoster,
+  type OpenedRoster,
+  withRoster,
+} from './roster.ts';
 import { isSameKey, presentMembers } from './noted.ts';
 import {
   CLOSED,
@@ -85,6 +92,14 @@ import {
   type KeyState,
   type Notice,
 } from './state.ts';
+import {
+  newChoice,
+  newTakeover,
+  offerIn,
+  ownName,
+  requireChosen,
+  successorIn,
+} from './takeover.ts';
 
 /** 送った分がどうなったか分からない答え。ほかの答えなら、何も書かれていない */
 const UNCERTAIN: readonly HouseholdErrorCode[] = ['unreachable', 'trouble'];
@@ -125,7 +140,7 @@ interface Job {
   readonly authKey: AuthKey;
   /** できたら、端末に置く鍵。聞き直せば分かるものは null */
   readonly keys: HouseholdKeys | null;
-  /** 外す人か、名前で招く人か、新しいオーナーの名前 */
+  /** 外す人か、名前で招く人か、新しいオーナーか、あとを頼む人の名前 */
   readonly people?: readonly (string | null)[];
   readonly finished: () => void;
 }
@@ -474,7 +489,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             // エージェントが書いた知らせの `name` は、記録の名前
             name: isAgent
               ? (members.find((member) => member.accountId === accountId)?.name ?? null)
-              : name,
+              : kind === 'taken-over'
+                ? ownerName(keys, accountId)
+                : name,
             agent: isAgent ? { name: agent, record: name } : null,
             isSelf: accountId === mine.accountId,
             createdAt,
@@ -530,25 +547,21 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   }
 
   /**
-   * オーナーが確かめた人。オーナーの端末では、自分の控えと比べる。
+   * オーナーが確かめた人のアカウントの ID。オーナーの端末では、自分の控えと比べる。
+   * @param roster 開けなければ null。だれも確かめていないのと同じに扱う
    * @returns 比べるものがなければ null
    */
-  async function confirmedIn(
+  function confirmedIn(
     accountId: string,
     found: StoredHousehold,
     keys: HouseholdKeys,
-  ): Promise<{
-    readonly accounts: ReadonlySet<string>;
-    readonly seen: HouseholdKeys['seen'];
-  } | null> {
-    if (found.managerId !== accountId) {
-      // 譲った後、新しいオーナーが作り直すまでは、自分の作った名簿。自分への印は付いていない
-      if (authorOf(found, keys)?.account === accountId) {
-        return keys.members ? { accounts: new Set(keys.members), seen: undefined } : null;
-      }
-      return (await readRoster(accountId, found, keys)) ?? { accounts: new Set(), seen: undefined };
+    roster: OpenedRoster | null,
+  ): ReadonlySet<string> | null {
+    // 替わった後、新しいオーナーが作り直すまでは、自分の作った名簿
+    if (found.managerId === accountId || authorOf(found, keys)?.account === accountId) {
+      return keys.members ? new Set(keys.members) : null;
     }
-    return keys.members ? { accounts: new Set(keys.members), seen: undefined } : null;
+    return new Set(roster?.members.map(({ account }) => account));
   }
 
   /** @returns `seen` は、開けた名前と名簿の版を足したもの */
@@ -561,8 +574,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const { accountId } = mine;
     const opening: Record<string, number> = {};
     // 確かめ直しを待つ間は、名簿も控えも戻っている
-    const confirmed =
-      keys?.vault && status === 'open' ? await confirmedIn(accountId, found, keys) : null;
+    const current = status === 'open' && keys?.vault ? keys : null;
+    const roster = current && (await openCurrentRoster(accountId, found, current));
+    const confirmed = current && confirmedIn(accountId, found, current, roster);
+    const successor = current && successorIn(accountId, found, roster);
     // ほかの端末が控えを書き直していたら、いないのは、新しく認めた人かもしれない
     const isBehind = found.managerId === accountId && keys?.seen?.notes !== found.notes.version;
     const people = peopleIn(mine.keys);
@@ -603,7 +618,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         confirmed:
           confirmed === null ||
           [accountId, found.managerId].includes(member.accountId) ||
-          confirmed.accounts.has(member.accountId)
+          confirmed.has(member.accountId)
             ? ('yes' as const)
             : isBehind
               ? ('unknown' as const)
@@ -645,6 +660,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           ...{ id: handover.id, accountId: handover.accountId, expiresAt: handover.expiresAt },
           ...{ name: nameOf(handover.accountId), isAccepted: handover.acceptedAt !== null },
         },
+        successor,
+        offer: successor && offerIn(found, keys?.seenAt ?? 0, now()),
+        takenOverBy: current && takenOverFrom(accountId, found, current),
         returned: returned && {
           accountId: returned.account,
           confirmedName: confirmedOf(returned.account, people, keys).confirmedName,
@@ -658,7 +676,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         paused: found.needsCheck || status === 'went-back' || status === 'owner-returned',
         ...{ agentAccess: found.agentAccess, agentPeople: found.agentPeople },
       },
-      seen: newerSeen(keys?.seen, { ...opening, ...confirmed?.seen }),
+      seen: newerSeen(keys?.seen, { ...opening, ...roster?.seen }),
     };
   }
 
@@ -1061,7 +1079,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, keep, remove }: Extract<HouseholdChange, { kind: 'rotate' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
+    const { found, book, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
       const gone = [
         ...missingFrom(mine.accountId, found, managed.keys),
@@ -1071,7 +1089,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       if (isHidden || hasUnseen(mine, found, managed.keys, [...keep, ...remove])) {
         return showAgain(managed.keys);
       }
-      const { request, keys } = await newRemoval(own, found, managed, { keep, remove });
+      const { request, keys } = await newRemoval(own, found, managed, book, { keep, remove });
       const authKey = await deriveAuthKey(accountKey);
       const names = await Promise.all(
         found.members
@@ -1184,6 +1202,74 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       send: () => api.completeHandover(household, handover, authKey),
       finished: () => void refresh(),
     });
+  }
+
+  /** オーナーが、あとを頼む人を選ぶか取り消す。まだ何も替わらない */
+  async function choose(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, member }: Extract<HouseholdChange, { kind: 'choose-successor' }>,
+  ) {
+    const own = await openOwnKeys(api, mine.accountId, accountKey);
+    const { found, book, keys: managed } = await openManaged(mine, own, accountKey, household);
+    managed.vaultKey.fill(0);
+    if (found.needsCheck) throw new HouseholdError('vault-key-changed');
+    if (member !== null && hasUnseen(mine, found, managed.keys, [member])) {
+      return showAgain(managed.keys);
+    }
+    const { choice, name } = await newChoice(own, found, managed, book, member);
+    const authKey = await deriveAuthKey(accountKey);
+    const keys = withRoster(found.term, choice.roster, managed.keys);
+    return start(mine, {
+      ...{ kind: 'choose-successor', household, authKey, keys },
+      people: member === null ? [] : [name],
+      send: () => api.chooseSuccessor(household, choice, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  /** あとを頼まれた人が、引き継ぎを申し出る。まだ何も替わらない */
+  async function offerTakeover(mine: Opened, accountKey: AccountKey, household: string) {
+    const { found, vault } = await openWritable(mine, household);
+    const held = keysOf(mine, household);
+    if (!held) throw new HouseholdError('vault-key-changed');
+    await requireChosen({ accountId: mine.accountId, exchange: held.exchange }, found, held);
+    const name = await ownName(mine.accountId, found, vault);
+    const event = await newEvent(vault, { name: name ?? '' });
+    const id = crypto.randomUUID();
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'offer-takeover', household, authKey, keys: null },
+      send: () => api.requestTakeover(household, id, event, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  /** あとを頼まれた人が、オーナーになる。続けて、控えと名簿も自分のものにする */
+  async function completeTakeover(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, request, people }: Extract<HouseholdChange, { kind: 'complete-takeover' }>,
+  ) {
+    const own = await openOwnKeys(api, mine.accountId, accountKey);
+    const found = (await api.list()).households.find(({ id }) => id === household);
+    if (!found) throw new HouseholdError('not-found');
+    if (found.needsCheck) throw new HouseholdError('vault-key-changed');
+    const made = await openWithOwnKeys(own, found, keysOf(mine, household));
+    made.vaultKey.fill(0);
+    const takeover = await newTakeover(own, found, made.keys, { request, people });
+    const authKey = await deriveAuthKey(accountKey);
+    const done = await start(mine, {
+      ...{ kind: 'complete-takeover', household, authKey, keys: made.keys },
+      send: () => api.completeTakeover(household, takeover, authKey),
+      finished: () => void refresh(),
+    });
+    if (done.length === 0 || mine !== opened) return done;
+    // 替わったことは、もう確か。ここでできなければ、次に鍵を開いたときに続ける
+    const after = await openAll(mine.accountId, accountKey, mine.keys, mine.personal[0]).catch(
+      () => null,
+    );
+    return [...done, ...(after?.keys ?? [])];
   }
 
   /** いまの様子を聞き、その版の鍵を、端末にあるものから出す */
@@ -1357,6 +1443,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             return takeOver(mine, accountKey, change);
           case 'hand-over':
             return handOver(mine, accountKey, change);
+          case 'choose-successor':
+            return choose(mine, accountKey, change);
+          case 'offer-takeover':
+            return offerTakeover(mine, accountKey, change.household);
+          case 'complete-takeover':
+            return completeTakeover(mine, accountKey, change);
           case 'open':
             return openShown(mine, accountKey);
         }
@@ -1766,6 +1858,22 @@ const isDisowned = (
   { manager, seen, exchange }: HouseholdKeys,
 ): boolean =>
   managerId === null && isSameKey(manager, exchange) && notes.version < (seen?.notes ?? 0);
+
+/** 確かめたときの、オーナーか、オーナーだった人の名前。知らせの中身は、鍵を持つ人ならだれでも作れる */
+const ownerName = (keys: HouseholdKeys | undefined, accountId: string): string | null =>
+  keys ? (chainOf(keys).findLast(({ account }) => account === accountId)?.name ?? null) : null;
+
+/** 自分のすぐ後に、譲ったのではなく、オーナーを引き継いだ人の名前 */
+function takenOverFrom(
+  accountId: string,
+  { handoverMessages }: StoredHousehold,
+  { manager, former = [] }: HouseholdKeys,
+): string | null {
+  const isTakeover = handoverMessages.some(
+    ({ term, takeover }) => term === manager.term && takeover !== null,
+  );
+  return isTakeover && former.at(-1)?.account === accountId ? (manager.name ?? null) : null;
+}
 
 /** 控えを書き直した。前の控えを出し直されても、戻らない */
 const withNotes = (keys: HouseholdKeys, notes: number): HouseholdKeys => ({

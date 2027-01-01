@@ -23,6 +23,10 @@ const LIMITS = {
   'shared-screens': 106,
   /** 設定から先 */
   'settings-screens': 145,
+  /** オーナーが替わることの画面 (譲る・引き継ぐ) */
+  'owner-screens': 20,
+  /** 設定から先と、オーナーが替わることの画面の両方で使うもの */
+  'household-parts': 20,
   /** ドルの相場の、これまでの分。ドル建てのものがあるときだけ読む */
   'usd-history': 40,
 };

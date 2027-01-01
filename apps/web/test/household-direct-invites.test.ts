@@ -253,7 +253,7 @@ describe('取り消しと鍵の入れ替え', () => {
     await aoi.change({ kind: 'rotate', household: id, keep: [], remove: [] });
     expect(aoi.households.state().problem).toBeNull();
     expect(camp).toMatchObject({ keyVersion: 2, needsNewKey: false });
-    expect(camp.roster?.seals).toEqual([]);
+    expect(camp.roster?.seals).toMatchObject([{ accountId: aoi.accountId }]);
   });
 
   it.each([false, true])(

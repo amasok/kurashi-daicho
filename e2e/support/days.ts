@@ -21,3 +21,19 @@ export async function ageReset(page: Page, accountId: string, days: number): Pro
     expect(body.result[0]?.meta.changes).toBe(1);
   }).toPass();
 }
+
+/** 引き継ぎの申し出を、days 日前に申し出て、知らせも送れたことにする */
+export async function ageTakeover(page: Page, vaultId: string, days: number): Promise<void> {
+  const by = String(days * DAY);
+  // 替えられる日は、知らせを送れた後に入る
+  await expect(async () => {
+    const response = await page.request.post(DATABASE, {
+      data: {
+        sql: 'UPDATE households SET takeover_at = takeover_at - CAST(? AS INTEGER), takeover_ready_at = takeover_ready_at - CAST(? AS INTEGER) WHERE vault_id = ? AND takeover_id IS NOT NULL AND takeover_ready_at IS NOT NULL',
+        params: [by, by, vaultId],
+      },
+    });
+    const body = (await response.json()) as { result: { meta: { changes: number } }[] };
+    expect(body.result[0]?.meta.changes).toBe(1);
+  }).toPass();
+}

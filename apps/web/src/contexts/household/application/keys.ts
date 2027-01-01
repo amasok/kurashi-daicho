@@ -32,6 +32,7 @@ import {
   membersTold,
   type OwnerChain,
   type Owners,
+  type Reader,
   returnedOwner,
   toOwners,
   withReturned,
@@ -63,8 +64,43 @@ export interface OpenedKeys {
   readonly keys: HouseholdKeys & { readonly vault: OpenedVault };
   /** 取り出せる VK。人に渡すために包むときだけに使う */
   readonly vaultKey: VaultKey;
+  /**
+   * たどったオーナー。サーバーを前の時点に戻した後に確かめ直す間は、`keys` のものと違う。`keys` には、
+   * 鍵の入れ替えが済むまで、前から覚えているものを残す
+   */
+  readonly owners: Owners;
   readonly notes: HouseholdNotes;
 }
+
+/** 端末の鍵だけでは確かめられない。鍵を開いてもらえば続けられる */
+class AccountKeyNeeded extends Error {}
+
+/** @param wrappingKey 鍵を開いていなければ渡さない */
+const readerOf = (
+  accountId: string,
+  exchange: ExchangeKeyPair,
+  { id }: Pick<StoredHousehold, 'id'>,
+  held: HouseholdKeys | undefined,
+  wrappingKey?: OwnKeys['wrappingKey'],
+): Reader => ({
+  ...{ accountId, exchange, held },
+  async keyAt(chain, keyVersion, keyWrap) {
+    const known = heldKeys(held?.vault).get(keyVersion);
+    if (known) return known;
+    if (!keyWrap) throw new HouseholdError('owner-changed');
+    const { kind, wrap } = keyWrap;
+    if (kind === 'shared' && !wrappingKey) throw new AccountKeyNeeded();
+    const at = { id, keyVersion };
+    const vaultKey = await (kind === 'shared' && wrappingKey
+      ? unwrapSecret(wrappingKey, wrapContext(accountId, at), wrap).catch(unverified)
+      : unwrapMember(accountId, at, wrap, chain, exchange));
+    try {
+      return await importVaultKey(vaultKey);
+    } finally {
+      vaultKey.fill(0);
+    }
+  },
+});
 
 /** 本人の鍵を開く。鍵の組がまだなければ作る */
 export async function openOwnKeys(
@@ -102,15 +138,18 @@ export async function openWithOwnKeys(
   found: StoredHousehold,
   before: HouseholdKeys | undefined,
 ): Promise<OpenedKeys> {
-  const { accountId, exchange, notesKey } = own;
+  const { accountId, exchange, notesKey, wrappingKey } = own;
   const returned = returnedOwner(found, before);
-  /** 自分がオーナーに戻った。前の代の自分は端末が覚えているので、聞くまでもない */
-  const isBack = returned?.account === accountId;
   /** 自分がオーナーとして確かめ直すところ。鍵の版は、戻っていてよい */
   const checks = found.needsCheck && isMovedBack(found, before) && found.managerId === accountId;
+  /** 確かめ直すのが、オーナーに戻った自分。確かめ直さずに戻ったと言われたときは、自分でも聞く */
+  const isBack = checks && returned?.account === accountId && returned.term === found.term;
   if (!checks) requireNoOlderKey(found, before);
   if (!isBack) requireNoOlderOwner(found, before);
-  /** この端末に覚えたオーナー。戻したと言われても、ここから外れない。戻したかどうかは、サーバーが偽れる */
+  /**
+   * この端末に覚えたオーナー。戻したと言われても、ここから外れない。戻したかどうかは、サーバーが偽れる。
+   * 確かめ直す間だけ、戻った自分から数える。端末には、鍵の入れ替えが済むまで置かない
+   */
   const base =
     before && returned && isBack ? withReturned(before, returned, found.versionFloor) : before;
   const seenNotes = before?.seen?.notes ?? 0;
@@ -131,7 +170,8 @@ export async function openWithOwnKeys(
   const isBehind =
     isBack || isOldNotes || (stored.managers.at(-1)?.term ?? 0) < (base?.manager.term ?? 0);
   const known = base?.vault && isBehind ? chainOf(base) : stored.managers;
-  const chain = await followHandovers(accountId, exchange, found, known);
+  const reader = readerOf(accountId, exchange, found, base, wrappingKey);
+  const chain = await followHandovers(reader, found, known);
   const manager = requireSameOwner(found, chain);
   if (base?.vault) requireKnownOwner(chain, base.manager);
   if (!keyWrap) throw new HouseholdError('key-missing');
@@ -141,10 +181,17 @@ export async function openWithOwnKeys(
   if (isOldNotes && isMine && !found.needsCheck && !isTold) {
     throw new HouseholdError('key-went-back');
   }
-  const listed = isTold ? await membersTold(accountId, exchange, found, chain) : stored.members;
+  // サーバーを本当に前の時点に戻したなら、控えも一緒に戻る。もう譲ったと控えにあれば、戻っていない
+  if (isMine && (stored.managers.at(-1)?.term ?? 0) > manager.term) {
+    throw new HouseholdError('key-went-back');
+  }
+  // 控えを書くまで、鍵は入れ替えられない。断られた前の伝言を、入れ替えた後に出し直されても使わない
+  const told = found.handoverMessages.find(({ term }) => term === manager.term);
+  if (isTold && told?.keyVersion !== found.keyVersion) throw new HouseholdError('owner-changed');
+  const listed = isTold ? await membersTold(reader, found, chain) : stored.members;
   const noted = listed && withVanished(found, listed, before);
   const vaultKey = await (keyWrap.kind === 'shared'
-    ? unwrapSecret(own.wrappingKey, wrapContext(accountId, found), keyWrap.wrap).catch(unverified)
+    ? unwrapSecret(wrappingKey, wrapContext(accountId, found), keyWrap.wrap).catch(unverified)
     : unwrapMember(accountId, found, keyWrap.wrap, chain, exchange));
   try {
     const seen = newerSeen(before?.seen, {
@@ -154,10 +201,12 @@ export async function openWithOwnKeys(
     const members =
       noted && (isTold || !isOldNotes) ? toDevice(settledMembers(found, noted)) : undefined;
     const owners = toOwners(chain, base?.ownerFloor);
-    const keys = await withVaultKey(found, vaultKey, { before, exchange, owners });
+    const kept = before && isBack ? toOwners(chainOf(before), before.ownerFloor) : owners;
+    const keys = await withVaultKey(found, vaultKey, { before, exchange, owners: kept });
     return {
       keys: { ...keys, ...(seen && { seen }), ...members },
       vaultKey,
+      owners,
       notes: { managers: chain, ...(isManager && noted && { members: noted }) },
     };
   } catch (error) {
@@ -193,13 +242,16 @@ export async function openOnDevice(
   found: StoredHousehold,
   held: HouseholdKeys | undefined,
 ): Promise<HouseholdKeys | null> {
-  // 自分がオーナーに戻ったのなら、聞くまでもない。鍵を開けば、自分の控えで分かる
-  if (returnedOwner(found, held)?.account === accountId) return null;
   let before = held;
   if (held) {
     requireNoOlderKey(found, held);
     requireNoOlderOwner(found, held);
-    before = await withFollowed(accountId, found, held);
+    const followed = await withFollowed(accountId, found, held).catch((error: unknown) => {
+      if (error instanceof AccountKeyNeeded) return null;
+      throw error;
+    });
+    if (!followed) return null;
+    before = followed;
     if (before.vault?.keyVersion === found.keyVersion) {
       return withPrevious(found, before, before.vault);
     }
@@ -216,7 +268,7 @@ export async function openOnDevice(
   }
 }
 
-/** 譲る伝言をたどって、新しいオーナーを覚える。替わっていなければ、`held` のまま */
+/** 譲る伝言と引き継ぎの伝言をたどって、新しいオーナーを覚える。替わっていなければ、`held` のまま */
 async function withFollowed(
   accountId: string,
   found: StoredHousehold,
@@ -224,12 +276,13 @@ async function withFollowed(
 ): Promise<HouseholdKeys> {
   const { exchange, ownerFloor } = held;
   const before = chainOf(held);
-  const chain = await followHandovers(accountId, exchange, found, before);
+  const reader = readerOf(accountId, exchange, found, held);
+  const chain = await followHandovers(reader, found, before);
   const manager = requireSameOwner(found, chain);
   if (chain === before) return held;
   const followed = { ...held, ...toOwners(chain, ownerFloor) };
   if (manager.account !== accountId) return followed;
-  const members = await membersTold(accountId, exchange, found, chain);
+  const members = await membersTold(reader, found, chain);
   return { ...followed, ...toDevice(members) };
 }
 
@@ -329,7 +382,7 @@ function requireSameOwner({ managerId, term }: StoredHousehold, chain: OwnerChai
 
 async function unwrapMember(
   accountId: string,
-  found: StoredHousehold,
+  found: Pick<StoredHousehold, 'id' | 'keyVersion'>,
   wrap: NonNullable<StoredHousehold['keyWrap']>['wrap'],
   chain: OwnerChain,
   exchange: ExchangeKeyPair,

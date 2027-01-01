@@ -140,3 +140,20 @@ button.text-link {
   color: var(--alarm);
   overflow-wrap: anywhere;
 }
+
+/* あとを頼む人を選ぶ。名札と、確かめたときの名前を並べるので、1 列にする */
+
+.successor-choice div {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.successor-choice small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.successor-choice label:has(:disabled) {
+  border-style: dashed;
+  cursor: default;
+}

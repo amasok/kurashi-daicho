@@ -19,7 +19,7 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
-import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
+import { type HouseholdKeys, newerSeen, withOwners } from '../../vault/index.ts';
 import {
   nextVersion,
   NOTES_TERM,
@@ -36,6 +36,7 @@ import {
   presentMembers,
   settledMembers,
   toDevice,
+  withConfirmedNames,
 } from './noted.ts';
 import {
   type Approval,
@@ -49,7 +50,7 @@ import {
   type StoredInvite,
   UnverifiedMembers,
 } from './ports.ts';
-import { newRoster, nextRosterVersion, withRoster } from './roster.ts';
+import { keptSuccessor, newRoster, nextRosterVersion, withRoster } from './roster.ts';
 
 const FIRST = 1;
 
@@ -226,6 +227,12 @@ export async function newApproval(
   if (!memberKey) return null;
   const term = managers.at(-1)?.term ?? found.term;
   const roster = { term, version: nextRosterVersion(found, keys, term) };
+  const listed = withConfirmedNames(
+    [...presentMembers(found, others), added],
+    notes,
+    remembered?.book ?? null,
+  );
+  const successor = await keptSuccessor(ownId, found, keys, listed);
   return {
     name,
     approval: {
@@ -245,7 +252,7 @@ export async function newApproval(
         ),
       },
       event: await unkeyedEvent(keys.vault, name),
-      roster: await newRoster(own, keys.vault, roster, [...presentMembers(found, others), added]),
+      roster: await newRoster(own, keys.vault, roster, listed, successor),
       ...(remembered && { contacts: remembered.sealed }),
     },
     book: remembered?.book ?? null,
@@ -256,13 +263,15 @@ export async function newApproval(
 /**
  * 人を外し、鍵を入れ替える要求と、できたら端末に置く鍵。新しい鍵を渡すのは、控えに公開鍵があり、
  * いまの鍵で名札が開ける人だけ。サーバーが、前に外した人を混ぜられないようにするため
+ * @param book 相手の控え。開けなければ null
  * @param keep 画面で見せて、残すと決めた人。自分は入れない
  * @throws {UnverifiedMembers} `keep` に、新しい鍵を渡せない人がいる
  */
 export async function newRemoval(
   own: OwnKeys,
   found: StoredHousehold,
-  { keys, vaultKey: before, notes }: OpenedKeys,
+  { keys, vaultKey: before, owners, notes }: OpenedKeys,
+  book: ContactBook | null,
   { keep, remove }: { readonly keep: readonly string[]; readonly remove: readonly string[] },
 ): Promise<{ readonly request: Removal; readonly keys: HouseholdKeys }> {
   const { accountId: ownId, exchange, notesKey, wrappingKey } = own;
@@ -303,6 +312,9 @@ export async function newRemoval(
         .map(({ accountId }) => accountId),
     );
   }
+  const contacts = members.map(({ contact }) => contact);
+  // 外す人なら、選んだことも消える
+  const successor = await keptSuccessor(ownId, found, keys, contacts);
   const nextKeyVersion = nextVersion(found, keyVersion);
   const vaultKey = generateVaultKey();
   try {
@@ -342,7 +354,7 @@ export async function newRemoval(
         content: await sealNotes(
           notesKey,
           { vault: id, account: ownId, version: notesVersion },
-          { managers: notes.managers, members: members.map(({ contact }) => contact) },
+          { managers: notes.managers, members: contacts },
         ),
       },
       members: await Promise.all(
@@ -368,7 +380,8 @@ export async function newRemoval(
         own,
         vault,
         { term, version: nextRosterVersion(found, keys, term) },
-        members.map(({ contact }) => contact),
+        withConfirmedNames(contacts, notes, book),
+        successor,
       ),
     };
     const seen = newerSeen(keys.seen, {
@@ -379,11 +392,12 @@ export async function newRemoval(
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
+      // 人を確かめ直して、鍵を入れ替えた。戻した後なら、ここではじめて、戻ったオーナーを覚える
       keys: withRoster(term, request.roster, {
-        ...keys,
+        ...withOwners(keys, owners),
         vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
         ...(seen && { seen }),
-        ...toDevice(members.map(({ contact }) => contact)),
+        ...toDevice(contacts),
       }),
     };
   } finally {

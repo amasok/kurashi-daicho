@@ -374,7 +374,9 @@ describe('前のオーナーが、サーバーと組む', () => {
     server.tamper = (it) => ({
       ...it,
       ...{ managerId: aoi.accountId, term: 3 },
-      handoverMessages: [{ term: 3, managerId: aoi.accountId, keyVersion: 1, content }],
+      handoverMessages: [
+        { term: 3, managerId: aoi.accountId, keyVersion: 1, content, takeover: null },
+      ],
     });
   }
 
@@ -452,7 +454,7 @@ describe('前のオーナーが、サーバーと組む', () => {
     server.tamper = (it) => ({
       ...it,
       ...{ notes, needsCheck, versionFloor: 9000, managerId: manager.account, term: 4 },
-      handoverMessages: [{ term: 4, managerId, keyVersion: 1, content }],
+      handoverMessages: [{ term: 4, managerId, keyVersion: 1, content, takeover: null }],
     });
   }
 
@@ -639,7 +641,49 @@ describe('譲る前の時点に戻す', () => {
     return { second, on };
   }
 
-  it('オーナーに戻った人の 2 台目の端末も、聞かれずに自分に戻り、また譲れる', async () => {
+  it('確かめ直す前に鍵を開いて閉じても、覚えたオーナーは消えず、続きから確かめ直せる', async () => {
+    const { aoi, sora, umi, id } = await restored();
+    await aoi.refresh();
+    await aoi.change({ kind: 'open' });
+    const isSora = { account: sora.accountId, term: 2 };
+    expect(aoi.keysOf(id)).toMatchObject({ manager: isSora, former: [{ term: 1 }] });
+    expect(aoi.household.keys).toBe('check');
+    aoi.server.fail('remove');
+    await rotate(aoi, [sora, umi]);
+    expect(aoi.keysOf(id)).toMatchObject({ manager: isSora, former: [{ term: 1 }] });
+    aoi.households.leave();
+    await aoi.refresh();
+    expect(aoi.household.keys).toBe('check');
+    await aoi.households.retry();
+    await aoi.idle();
+    expect(aoi.household).toMatchObject({ keys: 'open', role: 'manager', returned: null });
+    expect(aoi.keysOf(id)).toMatchObject({
+      manager: { account: aoi.accountId, term: 1 },
+      vault: { keyVersion: 2001 },
+    });
+    expect(aoi.keysOf(id)?.former).toBeUndefined();
+  });
+
+  it('入れ替えたのに応答が届かないまま閉じても、1 度確かめると続けられる', async () => {
+    const { aoi, sora, umi, id, home } = await restored();
+    await aoi.refresh();
+    aoi.server.lose('remove');
+    await rotate(aoi, [sora, umi]);
+    expect(home).toMatchObject({ keyVersion: 2001, needsCheck: false });
+    aoi.households.giveUp();
+    expect(aoi.keysOf(id)?.manager).toMatchObject({ account: sora.accountId, term: 2 });
+    await aoi.refresh();
+    expect(aoi.household).toMatchObject({
+      ...{ keys: 'owner-returned', returned: { accountId: aoi.accountId } },
+    });
+    expect(await aoi.households.trustReturned(id, aoi.accountId)).toBeNull();
+    await aoi.change({ kind: 'open' });
+    expect(aoi.household).toMatchObject({ keys: 'open', role: 'manager', returned: null });
+    await handOver(aoi, sora);
+    expect(home.term).toBe(2001);
+  });
+
+  it('オーナーに戻った人の 2 台目の端末も、1 度確かめると自分に戻る', async () => {
     const { aoi, sora, umi, id, home } = await three();
     const before: Home = structuredClone(home);
     const { second, on } = await withSecond(aoi);
@@ -651,8 +695,15 @@ describe('譲る前の時点に戻す', () => {
     await rotate(aoi, [sora, umi]);
     expect(aoi.households.state().problem).toBeNull();
     await on(() => second.refresh());
-    expect(second.household).toMatchObject({ keys: 'locked', returned: null });
+    // 1 台目で確かめ直したかどうかは、サーバーの言うことだけでは分からない
+    const isAsked = { keys: 'owner-returned', returned: { accountId: aoi.accountId } };
+    expect(second.household).toMatchObject(isAsked);
     await on(() => second.change({ kind: 'open' }));
+    expect(second.household).toMatchObject(isAsked);
+    await on(async () => {
+      expect(await second.households.trustReturned(id, aoi.accountId)).toBeNull();
+      await second.change({ kind: 'open' });
+    });
     expect(second.household).toMatchObject({ keys: 'open', role: 'manager' });
     expect(second.keysOf(id)).toMatchObject({
       manager: { account: aoi.accountId, term: 1 },
@@ -674,7 +725,13 @@ describe('譲る前の時点に戻す', () => {
     await sora.idle();
     await handOver(aoi, umi);
     await on(() => second.refresh());
-    await on(() => second.change({ kind: 'open' }));
+    expect(second.household).toMatchObject({
+      ...{ keys: 'owner-returned', returned: { accountId: aoi.accountId } },
+    });
+    await on(async () => {
+      expect(await second.households.trustReturned(id, aoi.accountId)).toBeNull();
+      await second.change({ kind: 'open' });
+    });
     expect(second.household).toMatchObject({ keys: 'open', role: 'edit' });
     expect(second.keysOf(id)).toMatchObject({
       manager: { account: umi.accountId, term: 2001 },

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Households } from '../application/household.ts';
 import type { HouseholdState, KeyState } from '../application/state.ts';
-import { departedText, vaultTitle, namesText, leftText } from './messages.ts';
+import { departedText, leftText, namesText, vaultTitle } from './names.ts';
 import { receivedPath, vaultPath } from './navigation.ts';
 // 後から読む保管庫の画面の分も、はじめに読む。順番が変わると、styles.css との強さが変わる
 import './household.css';
@@ -49,6 +49,7 @@ export function HouseholdBar({
   action: (path: string, text: string) => ReactNode;
 }) {
   const households = typeof list === 'object' ? list.households : [];
+  const isEnabled = typeof list === 'object' && list.enabled;
   const locked = households.find(({ keys }) => keys === 'locked');
   const checked = households.find(({ keys }) => keys === 'check');
   const waiting = households.find(({ keys }) => keys === 'checking');
@@ -59,9 +60,18 @@ export function HouseholdBar({
   const handed = households.find(
     ({ keys, role, handover }) => keys === 'open' && handover?.isAccepted === (role === 'manager'),
   );
+  // 替えられるのは 30 日の間だけ。機能を止めている間は、開いても何もできない
+  const ready = households.find(
+    ({ keys, successor, offer }) =>
+      isEnabled && keys === 'open' && successor?.isSelf === true && offer?.step === 'ready',
+  );
+  // 開いただけで取りやめになったことを、オーナーに 1 度は伝える
+  const cancelled = households.find(
+    ({ role, offer }) => role === 'manager' && offer?.step === 'cancelled' && offer.isNew,
+  );
   const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
   // 鍵がおかしいままの保管庫があっても、期限のある申し込みを隠さない
-  const urgent = locked ?? checked ?? asked ?? handed;
+  const urgent = locked ?? checked ?? asked ?? handed ?? ready ?? cancelled;
   const shown = urgent ?? stale ?? doubted ?? waiting;
   const text = locked
     ? '共有の保管庫の鍵を開くと、中のものが見えます'
@@ -73,11 +83,15 @@ export function HouseholdBar({
           ? handed.role === 'manager'
             ? `${namesText([handed.handover?.name ?? null])}が、オーナーを引き受けました`
             : `${vaultTitle(handed)}のオーナーを、譲り受けてほしいと頼まれています`
-          : stale
-            ? `${leftText(stale)}鍵を入れ替えてください`
-            : doubted
-              ? `${vaultTitle(doubted)}の鍵を確かめられません`
-              : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
+          : ready
+            ? `${vaultTitle(ready)}の、オーナーになれます`
+            : cancelled
+              ? `${namesText([cancelled.successor?.name ?? null])}の引き継ぎの申し出は、取りやめになりました`
+              : stale
+                ? `${leftText(stale)}鍵を入れ替えてください`
+                : doubted
+                  ? `${vaultTitle(doubted)}の鍵を確かめられません`
+                  : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
   if (!hidden && !urgent && received) {
     return (
       <div role="status">

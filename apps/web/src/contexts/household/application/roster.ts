@@ -1,13 +1,21 @@
 import {
-  type Contact,
   type NotedManager,
+  type NotedMember,
   openRoster,
   recordKeyFromVaultKey,
+  type Roster,
   rosterSealKeyFrom,
   sealRoster,
+  type Successor,
 } from '@torisetsu/crypto';
-import { type HouseholdKeys, type OpenedVault, ROSTER_SEEN as SEEN } from '../../vault/index.ts';
+import {
+  type HouseholdKeys,
+  isOlderRoster,
+  type OpenedVault,
+  ROSTER_SEEN as SEEN,
+} from '../../vault/index.ts';
 import { nextVersion, type OwnKeys } from './keys.ts';
+import { isSameKey } from './noted.ts';
 import { chainOf } from './owners.ts';
 import type { NewRoster, StoredHousehold } from './ports.ts';
 
@@ -15,24 +23,29 @@ import type { NewRoster, StoredHousehold } from './ports.ts';
 
 /**
  * @param vault 名簿を暗号化する鍵の保管庫
- * @param others 自分のほかの全員。名前で招いている人も入れる
+ * @param others 自分のほかの全員。名前で招いている人も入れる。名前は、あとを頼む人を選んでいる間だけ書く
+ * @param successor あとを頼む人。選んでいなければ渡さない。サーバーは、選んだことを消す
  */
 export async function newRoster(
   { accountId, exchange }: Pick<OwnKeys, 'accountId' | 'exchange'>,
   { id, keyVersion, key }: OpenedVault,
   { term, version }: { readonly term: number; readonly version: number },
-  others: readonly Contact[],
+  others: readonly NotedMember[],
+  successor?: Successor,
 ): Promise<NewRoster> {
   const { roster, seals } = await sealRoster(
     await recordKeyFromVaultKey(key),
     { account: accountId, keyPair: exchange },
     { vault: id, keyVersion, term, version },
     [{ account: accountId, publicKey: exchange.publicKey }, ...others],
+    successor,
+    true,
   );
   return {
     version,
     content: roster,
     seals: seals.map(({ account, seal }) => ({ accountId: account, seal })),
+    ...(successor && { successor: successor.account }),
   };
 }
 
@@ -66,48 +79,68 @@ export function authorOf(
   if (!roster || roster.keyVersion !== keyVersion || keys.vault?.keyVersion !== keyVersion) {
     return undefined;
   }
-  const { term, version } = roster;
-  if (isOlder(keys.seen ?? {}, term, version)) return undefined;
-  return chainOf(keys).find((owner) => owner.term === term);
+  if (isOlderRoster(keys.seen, roster)) return undefined;
+  return chainOf(keys).find((owner) => owner.term === roster.term);
 }
 
-/**
- * オーナーが確かめた人の ID
- * @returns 名簿がないか、使えなければ null。だれも確かめていないのと同じに扱う
- */
-export async function readRoster(
+/** 自分への印で開けた、いまの版の鍵の名簿 */
+export interface OpenedRoster extends Roster {
+  /** 見たことのある版に足すもの */
+  readonly seen: Readonly<Record<string, number>>;
+}
+
+/** @returns 名簿がないか、使えなければ null */
+export async function openCurrentRoster(
   accountId: string,
   found: StoredHousehold,
   keys: HouseholdKeys,
-): Promise<{
-  readonly accounts: ReadonlySet<string>;
-  readonly seen: Readonly<Record<string, number>>;
-} | null> {
+): Promise<OpenedRoster | null> {
   const author = authorOf(found, keys);
   const { id, keyVersion, roster } = found;
   const { vault, exchange } = keys;
   if (!author || !vault || !roster?.seal) return null;
   const { term, version, content, seal } = roster;
   try {
-    const { members } = await openRoster(
+    const opened = await openRoster(
       await recordKeyFromVaultKey(vault.key),
       await rosterSealKeyFrom(author.publicKey, exchange),
       { vault: id, keyVersion, term, version, recipient: accountId },
       { roster: content, seal },
     );
-    return {
-      accounts: new Set(members.map(({ account }) => account)),
-      seen: { [`${SEEN}${String(term)}`]: version },
-    };
+    return { ...opened, seen: { [`${SEEN}${String(term)}`]: version } };
   } catch {
     return null;
   }
 }
 
-/** (代, 版) の順で、見たことのあるものより前か */
-const isOlder = (seen: NonNullable<HouseholdKeys['seen']>, term: number, version: number) =>
-  Object.entries(seen).some(([item, last]) => {
-    if (!item.startsWith(SEEN)) return false;
-    const seenTerm = Number(item.slice(SEEN.length));
-    return seenTerm > term || (seenTerm === term && last > version);
-  });
+/**
+ * いまのオーナーが選んだ、あとを頼む人 (docs/takeover.md)。名簿とサーバーの言う人が同じときだけ。
+ * 選ばれた人を下げた後は名簿にだけ、1 つ前のコードに戻していた間はサーバーにだけ、前の人が残る
+ */
+export const chosenIn = (
+  { term, needsCheck, roster: stored, successor: told }: StoredHousehold,
+  roster: Roster | null,
+): Successor | undefined => {
+  const chosen = roster?.successor;
+  const isCurrent = !needsCheck && stored?.term === term;
+  return isCurrent && chosen?.account === told ? chosen : undefined;
+};
+
+/**
+ * 次の名簿に書き写す、あとを頼む人。自分への印で開けた名簿から取り、サーバーの言う値は写さない
+ * @param members 次の名簿に載せる人
+ */
+export async function keptSuccessor(
+  accountId: string,
+  found: StoredHousehold,
+  keys: HouseholdKeys,
+  members: readonly NotedMember[],
+): Promise<Successor | undefined> {
+  const successor = chosenIn(found, await openCurrentRoster(accountId, found, keys));
+  return members.some(
+    (one) =>
+      successor && one.account === successor.account && !one.isInvited && isSameKey(one, successor),
+  )
+    ? successor
+    : undefined;
+}

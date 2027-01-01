@@ -5,7 +5,9 @@ import {
   type CancelDirectInviteRequest,
   type CancelHandoverRequest,
   type ChangeRoleRequest,
+  type ChooseSuccessorRequest,
   type CompleteHandoverRequest,
+  type CompleteTakeoverRequest,
   type CreateDirectInviteRequest,
   type CreateHouseholdRequest,
   type CreateSharedInviteRequest,
@@ -15,6 +17,7 @@ import {
   type RemoveMembersRequest,
   type RenameRequest,
   type RequestHandoverRequest,
+  type RequestTakeoverRequest,
   type RequestToJoinRequest,
   type RewrapSharedRequest,
   sharedEventsResponseSchema,
@@ -32,6 +35,7 @@ import {
   type HouseholdErrorCode,
   type KeyedEvent,
   type NewEvent,
+  type Handover,
   type NewRoster,
   type StoredHousehold,
   type StoredKeyPair,
@@ -90,11 +94,14 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     version,
     content: encode(content),
   });
-  const encodeRoster = ({ version, content, seals }: NewRoster) => ({
+  const encodeRoster = ({ version, content, seals, successor }: NewRoster) => ({
     ...encodeVersioned({ version, content }),
     seals: seals.map(({ accountId, seal }) => ({ accountId, seal: encode(seal) })),
+    ...(successor !== undefined && { successor }),
   });
   const encodeEvent = ({ id, content }: NewEvent) => ({ id, content: encode(content) });
+  const encodeMessages = (messages: Handover['messages']) =>
+    messages.map(({ accountId, content }) => ({ accountId, content: encode(content) }));
   const encodeKeyed = (event: KeyedEvent) => ({
     ...encodeEvent(event),
     keyVersion: event.keyVersion,
@@ -108,11 +115,13 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     ...sealed,
     content: decode(sealed.content),
   });
+  const toKeyWrap = (keyWrap: SharedResponse['households'][number]['keyWrap']) =>
+    keyWrap && { ...keyWrap, wrap: decode(keyWrap.wrap) };
   const toHousehold = (found: SharedResponse['households'][number]): StoredHousehold => ({
     ...found,
     name: opened(found.name),
     notes: opened(found.notes),
-    keyWrap: found.keyWrap && { ...found.keyWrap, wrap: decode(found.keyWrap.wrap) },
+    keyWrap: toKeyWrap(found.keyWrap),
     previousKeys: found.previousKeys.map((held) => ({ ...held, key: decode(held.key) })),
     left: found.left.map((member) => ({ ...member, name: opened(member.name) })),
     members: found.members.map((member) => ({ ...member, name: opened(member.name) })),
@@ -125,7 +134,13 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
       ...opened(found.roster),
       seal: found.roster.seal === null ? null : decode(found.roster.seal),
     },
-    handoverMessages: found.handoverMessages.map(opened),
+    handoverMessages: found.handoverMessages.map(({ takeover, ...message }) => ({
+      ...opened(message),
+      takeover: takeover && {
+        roster: { ...opened(takeover.roster), seal: decode(takeover.roster.seal) },
+        keyWrap: toKeyWrap(takeover.keyWrap),
+      },
+    })),
   });
 
   return {
@@ -338,12 +353,28 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
       const { id, accountId, keyVersion, term, messages, event } = handover;
       await http.post(urlOf(SHARED_ROUTES.completeHandover, { vault: vaultId }), {
         ...{ id, accountId, keyVersion, term, authKey: encode(authKey) },
-        messages: messages.map((message) => ({
-          accountId: message.accountId,
-          content: encode(message.content),
-        })),
+        messages: encodeMessages(messages),
         event: encodeEvent(event),
       } satisfies CompleteHandoverRequest);
+    },
+    async chooseSuccessor(vaultId, { keyVersion, accountId, roster }, authKey) {
+      await http.put(urlOf(SHARED_ROUTES.chooseSuccessor, { vault: vaultId }), {
+        ...{ keyVersion, accountId, authKey: encode(authKey) },
+        roster: encodeRoster(roster),
+      } satisfies ChooseSuccessorRequest);
+    },
+    async requestTakeover(vaultId, id, event, authKey) {
+      await http.post(urlOf(SHARED_ROUTES.requestTakeover, { vault: vaultId }), {
+        ...{ id, authKey: encode(authKey) },
+        event: encodeKeyed(event),
+      } satisfies RequestTakeoverRequest);
+    },
+    async completeTakeover(vaultId, { id, keyVersion, term, messages, event }, authKey) {
+      await http.post(urlOf(SHARED_ROUTES.completeTakeover, { vault: vaultId }), {
+        ...{ id, keyVersion, term, authKey: encode(authKey) },
+        messages: encodeMessages(messages),
+        event: encodeEvent(event),
+      } satisfies CompleteTakeoverRequest);
     },
   };
 }

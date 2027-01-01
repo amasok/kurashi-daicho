@@ -213,8 +213,10 @@ describe('値段の更新だけのとき', () => {
     const id = await add(STOCK);
     const { text } = await agent.result('list_stale_assets');
     expect(text).toContain(STOCK.name);
+    // ID は乱数なので、株数と同じ並びの数字が入ることがある
+    const shown = text.replaceAll(id, '');
     for (const secret of ['137', '2003', 'はると', 'ひかり証券', 'specific', '2024-02-03']) {
-      expect(text).not.toContain(secret);
+      expect(shown).not.toContain(secret);
     }
     const updated = await agent.result('update_assets', { updates: [{ id, ...UPDATE }] });
     expect(updated.text).toContain('"updated":true');
