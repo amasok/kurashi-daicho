@@ -19,6 +19,16 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: 'v0.11.0',
+    date: null,
+    added: [
+      'エージェントが変えた内容を、「元に戻す」で前の内容に戻せます。1 つずつでも、まとめてでも戻せます',
+    ],
+    notes: [
+      '持ち分と売買は、この版より前にエージェントが変えた分や、その後に手で直した分は戻せません。数が合わなくなるためです',
+    ],
+  },
+  {
     version: 'v0.10.0',
     date: '2026-12-31',
     added: [

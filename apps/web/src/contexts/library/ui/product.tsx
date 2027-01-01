@@ -202,9 +202,7 @@ export function ProductScreen({
             library={library}
             entry={entry}
             disabled={!canEdit}
-            onDone={() => {
-              setMoved('確かめました。');
-            }}
+            onDone={setMoved}
             onAsk={(on) => {
               navigation.goTo(askedPath(id, on));
             }}

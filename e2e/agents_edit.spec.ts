@@ -47,8 +47,8 @@ test('エージェントが直した項目に印が付き、確かめると消�
   await expect(note(page)).toContainText(`${AGENT} が直した`);
   const changed = note(page).getByRole('listitem');
   await expect(changed).toHaveText([
-    /^メーカー削除前架空電機$/,
-    /^型番前KT-1いまKT-2$/,
+    /^メーカー削除前架空電機これだけ元に戻す$/,
+    /^型番前KT-1いまKT-2これだけ元に戻す$/,
     /^保証追加いま/,
   ]);
   await expect(note(page)).not.toContainText('前の内容は残っていません');
