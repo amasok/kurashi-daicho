@@ -1,10 +1,11 @@
-import { markItemChecked } from './agent-mark.ts';
+import { withAssetConfirmed } from './agent-before.ts';
+import { markItemChecked, uncheckedItems } from './agent-mark.ts';
 import { isHolding, isUnitPrice } from './asset.ts';
 import { isDollar } from './currency.ts';
 import { holdDayOf, isDividendAmount, isMonth, paysDividends, plansDividends } from './dividend.ts';
 import { without } from './entries.ts';
 import { isPrice } from './estimate.ts';
-import { itemKey } from './items.ts';
+import { itemKey, listOfKey } from './items.ts';
 import {
   type Asset,
   type Dividend,
@@ -83,8 +84,10 @@ export function setDividends(
       checkedAt: now,
     });
   }
-  const marked = before.reduce(
-    (each, { id }) => markItemChecked(each, itemKey('dividend', id)),
+  // 1 年分をまとめて決めるので、エージェントが消した回も、もう確かめてある
+  const planned = uncheckedItems(product).filter((key) => listOfKey(key) === 'dividend');
+  const marked = planned.reduce(
+    markItemChecked,
     asset?.payoutRatio === payoutRatio ? product : markItemChecked(product, 'asset'),
   );
   return sized(product, {
@@ -210,9 +213,13 @@ export function withHighDividend(
   const { asset } = product;
   if (!asset || !plansDividends(product)) return 'invalid';
   if ((asset.highDividend ?? false) === isHigh) return product;
+  const marked = (each: Asset): Asset => ({
+    ...without(each, ['highDividend']),
+    ...(isHigh && { highDividend: true }),
+  });
   return sized(product, {
-    ...product,
-    asset: { ...without(asset, ['highDividend']), ...(isHigh && { highDividend: true }) },
+    ...withAssetConfirmed(product, marked),
+    asset: marked(asset),
     editedAt: now,
   });
 }

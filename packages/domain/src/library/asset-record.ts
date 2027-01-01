@@ -1,3 +1,4 @@
+import { withAssetConfirmed } from './agent-before.ts';
 import { goneRounds, markItemChecked } from './agent-mark.ts';
 import type { Currency } from '../currency/index.ts';
 import {
@@ -285,7 +286,10 @@ export function sortForeign(
 ): Product | 'invalid' | 'too-large' {
   const { asset } = product;
   if (!asset || !isUnsorted(asset) || !canChangeType(product, type)) return 'invalid';
-  return sized(product, { ...product, asset: withForeignType(asset, type), editedAt: now });
+  const marked = withAssetConfirmed(product, (each) =>
+    isUnsorted(each) ? withForeignType(each, type) : each,
+  );
+  return sized(product, { ...marked, asset: withForeignType(asset, type), editedAt: now });
 }
 
 export const withForeignType = (asset: Asset, type: ForeignType): Asset => ({

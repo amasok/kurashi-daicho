@@ -371,6 +371,28 @@ export function withMergedBefore(
   return withItems(mark, items, isAdded, isLost);
 }
 
+/**
+ * 人が銘柄の一部だけを決めた。銘柄のほかの項目は見ていないので、印は残し、前の内容のほうにも同じことをする。
+ * しないと、前の内容に戻したときに、人が決めたことまで消える
+ * @param change 人が決めたこと。前の銘柄に当てはまらなければ、そのまま返す
+ */
+export function withAssetConfirmed(product: Product, change: (asset: Asset) => Asset): Product {
+  const { agent, asset } = product;
+  const found = rawBefore(agent);
+  if (!agent || !found) return product;
+  const old = found.items.find(({ key }) => key === 'asset');
+  const before =
+    old?.value !== undefined && isItemValue('asset', old.value) ? (old.value as Asset) : undefined;
+  const written = old ? before : asset;
+  const [from, to] = [unitOf(written), unitOf(written && change(written))];
+  const items = found.items.map((item) => ({
+    ...item,
+    ...(item === old && before && { value: change(before) }),
+    ...(item.unit !== undefined && item.unit === from && to !== undefined && { unit: to }),
+  }));
+  return { ...product, agent: { ...agent, before: { ...(agent.before as Fields), items } } };
+}
+
 /** 前の内容の大きさ。エージェントが書いたものは、合わせて `MAX_BEFORE_BYTES` までに収まっている */
 export const isSmallBefore = (value: unknown): boolean =>
   isWithin(value, MAX_VALUE_DEPTH) && jsonBytes(value) <= MAX_BEFORE_BYTES;

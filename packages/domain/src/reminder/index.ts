@@ -15,6 +15,7 @@ export {
   nextRound,
   readRound,
   readSignalSchedule,
+  restoredSchedule,
   roundText,
   type SignalProgress,
   type SignalSchedule,

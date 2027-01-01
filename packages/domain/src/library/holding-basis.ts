@@ -1,6 +1,6 @@
-import { isGold } from './asset.ts';
-import { itemKey, listOfKey, type ListItem, LISTS, lotOfPlanKey } from './items.ts';
-import type { Asset, Lot, Product, StockSplit, Trade } from './product.ts';
+import { isGold, isMmf } from './asset.ts';
+import { balanceKey, itemKey, listOfKey, type ListItem, LISTS, lotOfPlanKey } from './items.ts';
+import type { Asset, Balance, Lot, Product, StockSplit, Trade } from './product.ts';
 import { shortHash } from './short-hash.ts';
 import { isSplitCopy } from './stock-split.ts';
 
@@ -44,6 +44,8 @@ const splitFacts = (
   lots: lots.filter(({ quantity }) => quantity !== undefined),
   missed: done ? lotIds.filter((lotId) => lots.every((lot) => lot.id !== lotId)).sort() : [],
 });
+
+const balanceFacts = ({ on, amount }: Balance) => ({ on, amount });
 
 /**
  * 項目の、印を作る関数を返す。エージェントが何を書いても、前に戻しても変わらず、人が直すと変わる
@@ -104,16 +106,30 @@ export function createBasis(
       .join('|');
   };
   // 精錬分割は、1 つの持ち分の本数を、2 つに分けて持つ。どの持ち分と分けたかは残らないので、金はまとめて見る
-  const isWhole = (): boolean => {
-    const asset = confirmed.isWaiting('asset') ? confirmed.before('asset').value : product.asset;
-    return isGold(asset as Asset | undefined);
-  };
+  const assetOf = (): Asset | undefined =>
+    confirmed.isWaiting('asset')
+      ? (confirmed.before('asset').value as Asset | undefined)
+      : product.asset;
   const ofHolding = (lotId: string): string =>
-    isWhole() ? once('*', () => ofHoldings(undefined)) : once(lotId, () => ofHoldings(lotId));
+    isGold(assetOf())
+      ? once('*', () => ofHoldings(undefined))
+      : once(lotId, () => ofHoldings(lotId));
   const ofDoneSplits = (): string =>
     sorted(splits().flatMap((split) => (split.done ? [splitFacts(split)] : [])));
 
+  /** 払った額は、そのときの残高のもの。残高が違えば、合わなくなる */
+  const ofBalances = (): string => {
+    const waiting = confirmed.keys.filter((key) => key.startsWith('balance:'));
+    const own = (product.balances ?? []).filter((each) => !waiting.includes(balanceKey(each)));
+    const before = waiting.flatMap((key): readonly object[] => {
+      const { known, value } = confirmed.before(key);
+      return !known ? [{ lost: key }] : value === undefined ? [] : [balanceFacts(value as Balance)];
+    });
+    return sorted([...own.map(balanceFacts), ...before]);
+  };
+
   return (key, value) => {
+    if (key === 'asset') return isMmf(assetOf()) ? once(key, ofBalances) : undefined;
     const planned = lotOfPlanKey(key);
     if (planned !== undefined) return ofHolding(planned);
     const item = listOfKey(key);

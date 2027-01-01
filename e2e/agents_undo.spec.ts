@@ -157,19 +157,24 @@ test('エージェントが変えた内容を、1 つずつでも、まとめて
   const { vaults } = await read<{ vaults: { id: string; shared: boolean }[] }>('list_vaults', {});
   const vault = vaults.find(({ shared }) => shared)?.id;
   await call('add_product', { vault, name: KETTLE, model: 'KT-1' });
+  const kettle = async () => {
+    const { products } = await read<{ products: { id: string; version: number }[] }>(
+      'find_products',
+      { vault, query: KETTLE },
+    );
+    const [found] = products;
+    if (!found) throw new Error('製品がない');
+    return { id: found.id, version: found.version };
+  };
+  // 続けて直しても、まだ足されたばかり
+  await edit(await kettle(), { vault, maker: '架空電機' });
   await open(page, KETTLE);
   await expect(note(page)).toContainText('「この製品を消す」で消せます');
   await expect(button(page, '元に戻す')).toHaveCount(0);
   await pressReady(page, '合っています');
   await expect(note(page)).toHaveCount(0);
   await sent(page);
-  const { products } = await read<{ products: { id: string; version: number }[] }>(
-    'find_products',
-    { vault, query: KETTLE },
-  );
-  const [kettle] = products;
-  if (!kettle) throw new Error('製品がない');
-  await edit({ id: kettle.id, version: kettle.version }, { vault, model: 'KT-9' });
+  await edit(await kettle(), { vault, model: 'KT-9' });
 
   // 見るだけの人には出さない
   await open(sora.page, KETTLE);

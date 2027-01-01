@@ -6,6 +6,7 @@ import {
   undoPlan,
   type UndoPlan,
 } from '@torisetsu/domain/library';
+import { restoredSchedule } from '@torisetsu/domain/reminder';
 import { useEffect, useRef, useState } from 'react';
 import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
@@ -60,7 +61,10 @@ export function UndoButton({
       ({ changes }) => !only || changes.some(({ key }) => only.includes(key)),
     );
     // 前の版が読める形なら、`undoGroups` は空でない
-    setAsked({ product, plan: undoPlan(product as Editable, groups, Date.now()) });
+    setAsked({
+      product,
+      plan: undoPlan(product as Editable, groups, Date.now(), restoredSchedule),
+    });
   };
   if (!asked) {
     return (
@@ -89,7 +93,7 @@ export function UndoButton({
       action={async () => {
         const keys = keysOfGroups(plan.groups);
         const found = await library.entries.undo(entry.id, product, (latest, shown, now) =>
-          undone(latest, shown, keys, now),
+          undone(latest, shown, keys, now, restoredSchedule),
         );
         if (!found) onUndone();
         // 新しい内容で、確かめ直してもらう

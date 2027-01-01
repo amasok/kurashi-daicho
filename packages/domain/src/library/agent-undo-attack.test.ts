@@ -1,5 +1,6 @@
 // 前の内容に戻すのを、壊しにいく。製品・会社・名前は架空のもの
 import { describe, expect, it } from 'vitest';
+import { restoredSchedule } from '../reminder/index.ts';
 import { editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { keysOfGroups, undoGroups, undone, undoPlan } from './agent-undo.ts';
 import type { Product } from './product.ts';
@@ -18,9 +19,12 @@ const write = (from: Product, after: Product, at = AT): Product =>
   editedByAgent(from, after, NAME, at);
 /** まとめて戻す */
 const all = (from: Product) => {
-  const plan = undoPlan(from, undoGroups(from), NOW);
+  const plan = undoPlan(from, undoGroups(from), NOW, restoredSchedule);
   const keys = keysOfGroups(plan.groups);
-  return { plan, back: keys.length === 0 ? from : ok(undone(from, from, keys, NOW)) };
+  return {
+    plan,
+    back: keys.length === 0 ? from : ok(undone(from, from, keys, NOW, restoredSchedule)),
+  };
 };
 const bare = (from: Product) => without(from, 'agent', 'editedAt', 'format');
 
@@ -74,14 +78,18 @@ describe('ほかの種類の記録', () => {
     const todo: Product = {
       ...{ format: 1, kind: 'todo', name: '架空の水やり', note: '人のメモ' },
       ...{ warranties: [], documents: [], editedAt: 1 },
-      schedule: { repeat: 'weekly', time: '07:15', weekdays: [1, 4], from: 1, again: 0, to: 'me' },
+      schedule: { repeat: 'weekly', time: '07:15', weekdays: [1, 4], from: 1, again: 0, to: 'all' },
     } as unknown as Product;
     const edited = write(todo, {
       ...todo,
       note: '係のメモ',
-      schedule: { repeat: 'daily', time: '21:00', from: 2, again: 60, to: 'everyone' },
+      schedule: { repeat: 'daily', time: '21:00', from: 2, again: 3, to: 'all' },
     });
-    expect(bare(all(edited).back)).toEqual(bare(todo));
+    // 過ぎた回を知らせないように、`from` だけは先に進む
+    const { from } = all(edited).back.schedule ?? {};
+    expect(bare(all(edited).back)).toEqual(
+      bare({ ...todo, schedule: { ...todo.schedule, from } } as Product),
+    );
   });
 
   it.each(['car', 'contract', 'person', 'supply', 'home'] as const)(

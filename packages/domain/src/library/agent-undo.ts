@@ -55,6 +55,7 @@ import {
   type Payment,
   type Product,
   type Quote,
+  type Schedule,
   type StockSplit,
   type Trade,
 } from './product.ts';
@@ -81,7 +82,7 @@ export type UndoProblem =
   | 'unreadable'
   /** 説明書。もう書類になっているので、書類の側で直す */
   | 'manual'
-  /** エージェントが書いた後に、持ち分・売買・分割が変わった */
+  /** エージェントが書く前と、持ち分・売買・分割・残高が変わっている */
   | 'moved'
   /** いまの種類か通貨で入れた、数や値段がある */
   | 'unit'
@@ -92,6 +93,8 @@ export type UndoProblem =
   /** 入力の決まりに合わない */
   | 'invalid'
   | 'too-large'
+  /** 1 回だけのリマインダーの、過ぎた日時 */
+  | 'past'
   /** 1 度に戻す数を超えた */
   | 'rest';
 
@@ -105,6 +108,10 @@ export interface UndoGroup {
 type AnyProduct = Product | NewerProduct;
 type Fields = Readonly<Record<string, unknown>>;
 const fieldsOf = (value: unknown): Fields => (value ?? {}) as Fields;
+
+/** リマインダーの予定を戻す。回の計算は `reminder` にあるので、`restoredSchedule` を渡してもらう */
+export type RestoreSchedule = (before: Schedule, now: number) => Schedule | 'invalid' | 'past';
+const NO_SCHEDULE: RestoreSchedule = () => 'invalid';
 
 /** 戻すことを出してよい記録か。足されたばかりなら、記録ごと消せばよい */
 const isUndoable = (product: AnyProduct): product is Product =>
@@ -123,7 +130,7 @@ export function undoGroups(product: AnyProduct): readonly UndoGroup[] {
 }
 
 function staticProblem(
-  { key, status, before }: ItemChange,
+  { key, status, before, now }: ItemChange,
   isKept: (key: string) => boolean,
 ): UndoProblem | undefined {
   if (status === 'lost' || status === 'unknown' || status === 'unreadable') return status;
@@ -131,7 +138,9 @@ function staticProblem(
   if (key === MANUAL_ITEM) return 'manual';
   // エージェントが書いたものなら、いつも収まっている
   if (before !== undefined && !isSmallBefore(before)) return 'lost';
-  return isKept(key) ? undefined : 'moved';
+  // 銘柄のことで、残高と合わせて見るのは、MMF に払った額だけ
+  const isApart = key === 'asset' && isEqual(fieldsOf(before)['paid'], fieldsOf(now)['paid']);
+  return isApart || isKept(key) ? undefined : 'moved';
 }
 
 function grouped(changes: readonly ItemChange[]): ItemChange[][] {
@@ -256,12 +265,14 @@ interface Target extends ItemChange {
  * @param product 書き換える記録
  * @param shown 画面に見せている形 (`withSheets` が返したもの)
  * @param keys 戻す組の、すべての項目。組の一部だけは断る
+ * @param restore 渡さなければ、リマインダーの予定は戻さない
  */
 export function undone(
   product: Product,
   shown: Product,
   keys: readonly string[],
   now: number,
+  restore = NO_SCHEDULE,
 ): Product | UndoProblem {
   const groups = undoGroups(shown).filter(({ changes }) =>
     changes.some(({ key }) => keys.includes(key)),
@@ -278,7 +289,7 @@ export function undone(
       return { ...change, item, id: item ? change.key.slice(itemKey(item, '').length) : '' };
     });
   const at = shown.agent?.at ?? now;
-  const back = withTargets(product, shown, targets, at, now);
+  const back = withTargets(product, shown, targets, at, now, restore);
   if (typeof back === 'string') return back;
   const checked = [...keys, ...goneRounds(back, back)].reduce(markItemChecked, back);
   const fitted = sized(product, settled({ ...withFormat(checked), editedAt: now }));
@@ -292,6 +303,7 @@ function withTargets(
   targets: readonly Target[],
   at: number,
   now: number,
+  restore: RestoreSchedule,
 ): Product | UndoProblem {
   if (targets.some((target) => isSplitMoved(product, targets, target))) return 'moved';
   const raw = targets.filter(({ key }) => !isRoutineKey(key) && lotOfPlanKey(key) === undefined);
@@ -309,6 +321,10 @@ function withTargets(
     ? { ...without(cleared, ['asset']), ...(assetBack && { asset: assetBack }) }
     : cleared;
 
+  const schedule = targets.find(({ key }) => key === 'schedule');
+  const scheduled = schedule && scheduleOf(schedule, now, restore);
+  if (typeof scheduled === 'string') return scheduled;
+
   let back = raw
     .filter(({ key, before }) => key !== 'asset' && before !== undefined)
     .reduce<Product>((each, target) => withItem(each, product, target, at), typed);
@@ -316,10 +332,11 @@ function withTargets(
     const problem = target.key !== 'asset' && inputProblem(back, shown, target, now);
     if (problem) return problem;
   }
+  if (scheduled) back = { ...back, schedule: scheduled };
   back = withPlans(back, targets, asset !== undefined);
+  const problem = plansProblem(back, targets);
+  if (problem) return problem;
   if (targets.some(({ key }) => lotOfPlanKey(key) !== undefined)) {
-    const problem = plansProblem(back, targets);
-    if (problem) return problem;
     back = withFittedAgain(back);
   }
   const removed = new Set(targets.flatMap(({ item, id, before }) => lotIn(item, id, before)));
@@ -410,6 +427,20 @@ function withItem(
   return withList(product, item, next < 0 ? [...list, value] : list.toSpliced(next, 0, value));
 }
 
+/** 時刻か繰り返しが変わるなら、過ぎた回を知らせない形にする。だれに・何回だけなら、回は変わらない */
+function scheduleOf(
+  { before, now: current }: Target,
+  now: number,
+  restore: RestoreSchedule,
+): Schedule | UndoProblem | undefined {
+  if (before === undefined) return undefined;
+  const schedule = before as Schedule;
+  const timingOf = (each: object) =>
+    without(each as Schedule, ['from', 'again', 'to', 'hidesText']);
+  const isSame = current && isEqual(timingOf(schedule), timingOf(current));
+  return isSame ? { ...schedule, from: (current as Schedule).from } : restore(schedule, now);
+}
+
 /** 確かめた時刻と、次の決算発表日。画面に「変わった」と出さないので、同じ種類なら、いまのものを残す */
 const QUIET = [
   'dividendsCheckedAt',
@@ -496,9 +527,22 @@ function inputProblem(
   }
   const place = LIST_ACCEPTED_AS[item];
   if (place && !accepts(kind, place)) return 'invalid';
-  const added = withAdded(withoutItem(back, key), shown, item, id, before, now);
+  const bare = withoutItem(back, key);
+  const added = withAdded(bare, shown, item, id, before, now);
+  if (typeof added === 'object')
+    return dropsOthers(bare, added as Product, item) ? 'too-large' : undefined;
   if (typeof added !== 'string') return undefined;
   return added === 'too-large' ? added : added === 'not-enough' ? 'short' : 'invalid';
+}
+
+/** 数の上限で、ほかのものが外れるか */
+function dropsOthers(before: Product, after: Product, item: ListItem): boolean {
+  const idsOf = (each: Product): readonly string[] =>
+    (each[LISTS[item]] ?? [])
+      .filter((one) => item !== 'trade' || !isSplitCopy(one as Trade))
+      .map(({ id }) => id);
+  const kept = new Set(idsOf(after));
+  return idsOf(before).some((id) => !kept.has(id));
 }
 
 function fieldProblem(
@@ -611,7 +655,9 @@ function withPlans(product: Product, targets: readonly Target[], isAssetBack: bo
 }
 
 function plansProblem({ lots = [] }: Product, targets: readonly Target[]): UndoProblem | undefined {
-  const ids = new Set(targets.map(({ key }) => lotOfPlanKey(key)));
+  const ids = new Set(
+    targets.map(({ key, item, id }) => (item === 'lot' ? id : lotOfPlanKey(key))),
+  );
   const isUsable = ({ plans = [], reinvests = [] }: Lot) =>
     Math.max(plans.length, reinvests.length) <= MAX_TERMS &&
     plans.every(({ amount, day }) => isPlanAmount(amount) && isMonthDay(day));
@@ -626,7 +672,9 @@ function withRoutine(
   at: number,
   now: number,
 ): Product | UndoProblem {
-  const found = (before ?? current) as Quote & Balance;
+  const found = (before ?? current) as (Quote & Balance) | undefined;
+  // 前もいまも値がなければ、印だけを外す
+  if (!found) return product;
   const { on } = found;
   let after: Product | string;
   if (key.startsWith('quote:')) {
@@ -691,8 +739,10 @@ function orphans(product: Product): string[] {
     ...check('trade', trades, lots, ({ lotId }) => lotId),
     ...check('sum', product.tradeSums, lots, ({ lotId }) => lotId),
     ...check('care', product.careLog, care, ({ taskId }) => taskId),
-    ...check('price', product.history, payments, ({ paymentId }) => paymentId),
-    ...check('renewal', product.history, deadlines, ({ deadlineId }) => deadlineId),
+    // 更新の記録は、期限や支払いを消しても残る
+    ...check('price', product.history, payments, ({ paymentId, deadlineId }) =>
+      deadlineId === undefined ? paymentId : undefined,
+    ),
     ...check('payment', payments, deadlines, ({ deadlineId }) => deadlineId),
   ];
 }
@@ -714,7 +764,12 @@ export const keysOfGroups = (groups: readonly Pick<UndoGroup, 'changes'>[]): str
   groups.flatMap(({ changes }) => changes.map(({ key }) => key));
 
 /** まとめて戻すと、どれが戻り、どれが戻せないか。1 つだけでは戻せなくても、一緒なら戻せるものがある */
-export function undoPlan(product: Product, asked: readonly UndoGroup[], now: number): UndoPlan {
+export function undoPlan(
+  product: Product,
+  asked: readonly UndoGroup[],
+  now: number,
+  restore = NO_SCHEDULE,
+): UndoPlan {
   const possible = asked.filter(({ problem }) => problem === undefined);
   const tried = possible.slice(0, MAX_UNDONE_AT_ONCE);
   const problems = new Map<UndoGroup, UndoProblem>(
@@ -722,7 +777,7 @@ export function undoPlan(product: Product, asked: readonly UndoGroup[], now: num
   );
   let kept: readonly UndoGroup[] = [];
   const attempt = (groups: readonly UndoGroup[]): UndoProblem | undefined => {
-    const result = undone(product, product, keysOfGroups([...kept, ...groups]), now);
+    const result = undone(product, product, keysOfGroups([...kept, ...groups]), now, restore);
     return typeof result === 'string' ? result : undefined;
   };
   /** 戻せないものが少なければ、少ない回数で見つかるように、半分ずつに分ける */

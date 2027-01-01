@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  changesToCheck,
   type EmptyRound,
   emptyRounds,
   MANUAL_ITEM,
@@ -70,7 +71,7 @@ export function AgentNote({
       )}
       <p>
         違う所があれば、「編集」か、それぞれの欄で直してください。
-        {agent.action === 'added' &&
+        {changesToCheck(product).isNew &&
           `要らなければ、下の「この${isTodo ? 'リマインダー' : nounOf(product)}を消す」で消せます。`}
       </p>
       <AskedDays product={product} />
