@@ -243,7 +243,7 @@ export function listAssets(
       const balance = latestBalance(product, today);
       const figures = lots.map((lot) =>
         keepsBalance(product.asset)
-          ? balanceFigures(product, today, rates)
+          ? balanceFigures(product, today, rates, rate?.sen)
           : lotFigures(product, lot, price, rate?.sen),
       );
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
@@ -278,18 +278,19 @@ export function listAssets(
   };
 }
 
-/** 残高で持つものの額。ドルの口座は、いまのレートがなければ、円の額を出さない。取得額があるのは MMF だけ */
-function balanceFigures(
+/**
+ * 残高で持つものの額。ドルの口座は、いまのレートがなければ、円の額を出さない。取得額があるのは MMF だけ
+ * @param sen 円にする 1 ドルの銭
+ */
+export function balanceFigures(
   product: ProductEntry['product'],
   today: CalendarDate,
   rates: readonly UsdRate[],
+  sen: number | undefined,
 ): LotFigures {
   const amount = latestBalance(product, today)?.amount;
   const isUsd = isDollar(product.asset);
-  const value =
-    amount !== undefined && isUsd
-      ? dollarAmountInYen(amount, latestRate(rates, today)?.sen)
-      : amount;
+  const value = amount !== undefined && isUsd ? dollarAmountInYen(amount, sen) : amount;
   const cents = isUsd && amount !== undefined ? Math.round(amount * 100) : undefined;
   const paid = isMmf(product.asset)
     ? mmfCost(product, today, (on) => rateOn(rates, on)?.sen)

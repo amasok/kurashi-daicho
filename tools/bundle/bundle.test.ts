@@ -18,7 +18,7 @@ const LIMITS = {
   /** 記録を見る・直す画面 */
   'record-screens': 190,
   /** お金 (支払い・資産・配当) */
-  'money-screens': 70,
+  'money-screens': 82,
   /** 記録を見る・直す画面と、お金の両方で使うもの */
   'shared-screens': 106,
   /** 設定から先 */

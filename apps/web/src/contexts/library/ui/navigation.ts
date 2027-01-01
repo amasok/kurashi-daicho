@@ -116,6 +116,8 @@ const SCREENS = {
   'high-dividends': form('/money/high-dividends', {}),
   /** 積立と再投資の設定の一覧 */
   plans: view('/money/plans', {}),
+  /** 資産の合計の、月ごとの移り変わり */
+  trend: view('/money/trend', {}),
   deleted: view('/settings/deleted', {}),
   export: view('/settings/export', {}),
   unsent: view('/unsent', {}),
@@ -191,7 +193,14 @@ export type Routes = {
 export type Route = Routes[ScreenName];
 
 /** お金から開いて、一覧の横か上に出す画面。コードは、記録の画面とは別の塊にある */
-const MONEY_SCREENS = ['stale-assets', 'dividends', 'yields', 'high-dividends', 'plans'] as const;
+const MONEY_SCREENS = [
+  'stale-assets',
+  'dividends',
+  'yields',
+  'high-dividends',
+  'plans',
+  'trend',
+] as const;
 export type MoneyScreen = (typeof MONEY_SCREENS)[number];
 export const isMoneyRoute = (route: Route): route is Routes[MoneyScreen] =>
   MONEY_SCREENS.some((name) => name === route.screen);
@@ -243,6 +252,7 @@ export const DIVIDENDS_PATH = pathTo('dividends', {});
 export const YIELDS_PATH = pathTo('yields', {});
 export const HIGH_DIVIDENDS_PATH = pathTo('high-dividends', {});
 export const PLANS_PATH = pathTo('plans', {});
+export const TREND_PATH = pathTo('trend', {});
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
 const TOP_SCREENS = {
   [DEADLINES_PATH]: 'deadlines',

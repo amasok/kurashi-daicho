@@ -19,6 +19,17 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: 'v0.12.0',
+    date: null,
+    added: [
+      '「お金」の資産の「推移」で、合計が月ごとにどう変わったかを棒グラフで見られます',
+      '前の月との差を、買い足しと売った分と、値動きに分けて見られます',
+    ],
+    notes: [
+      '前の月の額は、いまある記録から計算します。足りないものは合計に入れず、その数を出します',
+    ],
+  },
+  {
     version: 'v0.11.0',
     date: '2027-01-01',
     added: [

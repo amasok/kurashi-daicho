@@ -66,6 +66,7 @@ import { RateNote, useRatesFor } from './rates.tsx';
 import { useNow } from './reminders.tsx';
 import { PlanEntrance } from './plan-list.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
+import { TrendEntrance } from './trend.tsx';
 import { yieldText } from './yield-text.ts';
 
 const SPACE = '\u3000';
@@ -314,6 +315,7 @@ export function AssetMoney({
             </li>
           </ul>
         )}
+        {complete && hasAny && <TrendEntrance Link={navigation.Link} />}
         {complete && (
           <DividendEntrances {...{ library, state, writable, dividends, today, navigation }} />
         )}
