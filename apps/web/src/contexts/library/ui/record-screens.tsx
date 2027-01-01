@@ -56,6 +56,8 @@ interface Details extends Editing {
   readonly adding: Pick<ComponentProps<typeof ProductForm>, 'kind' | 'onKind' | 'onAdded'>;
 }
 
+export { ShareSupplies } from './share-supplies.tsx';
+
 /** 1 つの画面だけを、画面いっぱいに出すもの */
 type PageName = 'deleted' | 'export' | 'unsent';
 /** 一覧の横か上に出すもののうち、LibraryScreens の状態を使うか、「見るだけ」でも開けるもの */

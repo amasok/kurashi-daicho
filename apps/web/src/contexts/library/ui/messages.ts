@@ -1480,6 +1480,15 @@ export function dateTimeText(time: number, now = new Date()): string {
 export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'>): string =>
   nickname ?? name;
 
+/** そろそろ買うものを、端末の「共有」で送るところ */
+export const SHARE_TEXTS = {
+  about: '送るのは、印を付けたものの名前だけです。',
+  empty: '送るものに、1 つ以上印を付けてください。',
+  unshared: '共有できませんでした。「コピー」を押して、送りたい所に貼り付けてください。',
+  copied: 'コピーしました。送りたい所に貼り付けてください。',
+  uncopied: 'コピーできませんでした。下の欄を長く押して、コピーしてください。',
+} as const;
+
 const PERSONAL_VAULT = '自分';
 const UNKNOWN_PERSON = '名前を開けない人';
 
