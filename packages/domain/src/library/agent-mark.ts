@@ -78,7 +78,7 @@ export function editedByAgent(
     ...new Set([...marked, ...changed, ...overwritten.map(askKey), ...others]),
   ].filter((key) => !dropped.includes(askedKeyOf(key) ?? key));
   const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
-  const agent = withBefore(before, signed(mark, name, at, by), routine && after.asset);
+  const agent = withBefore(before, signed(mark, name, at, by), after, routine && after.asset);
   return withoutGoneManual({ ...after, editedAt: at, agent });
 }
 

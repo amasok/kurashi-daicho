@@ -259,7 +259,9 @@ export function addStockSplit(
   }
   if (stockSplits.length >= MAX_STOCK_SPLITS) return 'too-many';
   const split: StockSplit = { id, on, ...ratio, ...(keepsDividends && { keepsDividends }) };
-  const planned = withStockSplits(product, [...stockSplits, split]);
+  // ID は日付で決まるので、消されたものを足し直すと、確かめていない印が残っている
+  const marked = markItemChecked(product, itemKey('stockSplit', id));
+  const planned = withStockSplits(marked, [...stockSplits, split]);
   const day = splitPriceDay(product, split);
   if (day > today) {
     // その日が来て、前の版のための写しを書いたときに、大きくなりすぎない

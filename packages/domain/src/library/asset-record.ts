@@ -484,7 +484,8 @@ export function splitLot(
     if (lot !== found) return [lot];
     return isWhole ? [received] : [{ ...lot, quantity: lot.quantity - count }, received];
   });
-  return sized(product, withLots(markLot(product, id), next, now));
+  // 取り消してから同じように分けると、同じ ID になる。その前の、確かめていない印を残さない
+  return sized(product, withLots(markLot(markLot(product, id), received.id), next, now));
 }
 
 /** その日か、後の日付で、実際の数に合わせてあるか。`@param since` なければ、いつでも */
@@ -534,7 +535,7 @@ function splitTraded(
     split: { ...split, ...(row?.cost !== undefined && { paid: row.cost }) },
   };
   const next = lots.flatMap((lot) => (lot === found ? [lot, received] : [lot]));
-  return sized(product, withLots(markLot(taken, id), next, now));
+  return sized(product, withLots(markLot(markLot(taken, id), receivedId), next, now));
 }
 
 /**
@@ -549,7 +550,8 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
   if (source && lots.some((lot) => lot.id === source.lotId)) {
     if (isAdjusted(product, source.lotId, source.on)) return 'adjusted-later';
     const trades = (product.trades ?? []).filter((trade) => trade !== source);
-    const after = removeLot(withTrades(product, trades, now), id, now);
+    const checked = markItemChecked(product, itemKey('trade', source.id));
+    const after = removeLot(withTrades(checked, trades, now), id, now);
     return tradeLimitOf(product, after, source.lotId) ?? sized(product, after);
   }
   const restored = beforeSplit(found, found.split);
