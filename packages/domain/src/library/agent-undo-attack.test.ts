@@ -114,4 +114,18 @@ describe('読めない前の内容', () => {
     expect(plan.left.map(({ problem }) => problem)).toEqual(['lost']);
     expect(back.note).toBe('係のメモ');
   });
+
+  it('この版が知らない名前は、戻さず、確かめていないまま残す', () => {
+    const key = 'someday:1';
+    const record = {
+      ...stock,
+      agent: {
+        ...{ name: NAME, at: AT, action: 'edited', unchecked: [key] },
+        before: { at: AT, items: [{ key, value: 'x' }] },
+      },
+    } as unknown as Product;
+    const { plan, back } = all(record);
+    expect(plan.left.map(({ problem }) => problem)).toEqual(['unreadable']);
+    expect(uncheckedItems(back)).toEqual([key]);
+  });
 });
