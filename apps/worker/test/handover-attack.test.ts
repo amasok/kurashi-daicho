@@ -392,7 +392,7 @@ describe('同時に届く', () => {
     await env.DB.batch(
       Array.from({ length: 9 }, (_, index) => `owned-${String(index)}`).flatMap((vault) => [
         env.DB.prepare(
-          `INSERT INTO households SELECT ?1, ?2, 1, name, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL FROM households WHERE vault_id = ?3`,
+          `INSERT INTO households SELECT ?1, ?2, 1, name, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM households WHERE vault_id = ?3`,
         ).bind(vault, heir.id, first),
         env.DB.prepare(
           "INSERT INTO household_members VALUES (?, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL, 0)",

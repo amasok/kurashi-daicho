@@ -17,3 +17,17 @@ export const HOUSEHOLD_INVITE_LIFETIME = 7 * DAY;
 
 /** 知らせを残す長さ (ミリ秒) */
 export const HOUSEHOLD_EVENT_LIFETIME = 30 * DAY;
+
+/** オーナーの引き継ぎ (docs/takeover.md)。どれもミリ秒 */
+export const TAKEOVER = {
+  /** オーナーに知らせを送れてから、替えられるようになるまで */
+  wait: 30 * DAY,
+  /** オーナーのアカウントがもうないとき。申し出てからか、消えてから */
+  waitWithoutOwner: 7 * DAY,
+  /** 替えられるようになってから、申し出が終わるまで */
+  lifetime: 30 * DAY,
+  /** 知らせを送れないまま、これを過ぎたら終わる。知らせの送り直しをあきらめる長さと同じ */
+  noticeWithin: 7 * DAY,
+  /** 申し出てから、次に申し出られるまで */
+  interval: 7 * DAY,
+} as const;

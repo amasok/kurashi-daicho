@@ -5,7 +5,9 @@ import {
   cancelDirectInviteRequestSchema,
   cancelInviteRequestSchema,
   changeRoleRequestSchema,
+  chooseSuccessorRequestSchema,
   completeHandoverRequestSchema,
+  completeTakeoverRequestSchema,
   createHouseholdRequestSchema,
   createSharedInviteRequestSchema,
   getHouseholdQuerySchema,
@@ -13,6 +15,7 @@ import {
   leaveRequestSchema,
   removeMembersRequestSchema,
   renameRequestSchema,
+  requestTakeoverRequestSchema,
   setMemberAgentsRequestSchema,
   setVaultAgentsRequestSchema,
 } from './index.ts';
@@ -48,6 +51,8 @@ describe('保管庫を作る', () => {
     expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS - 1)) })).toBe(true);
     expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS)) })).toBe(false);
     expect(accepted({ roster: rosterOf([ID, ID]) })).toBe(false);
+    // まだ 1 人なので、あとを頼む人は選べない
+    expect(accepted({ roster: { ...rosterOf([ID]), successor: ID } })).toBe(false);
   });
 
   it('秘密鍵を包まずに送ったら断る', () => {
@@ -140,6 +145,48 @@ describe('オーナーを譲る', () => {
     expect(accepted(messagesTo([ID]))).toBe(false);
     expect(accepted(messagesTo([ID, ID]))).toBe(false);
   });
+});
+
+describe('あとを頼む人を選ぶ', () => {
+  const roster = { ...rosterOf([ID, OTHER]), successor: OTHER };
+  const choice = { authKey: KEY, keyVersion: 1, accountId: OTHER, roster };
+  const accepted = (change: object) =>
+    accepts(chooseSuccessorRequestSchema, { ...choice, ...change });
+
+  it('選ぶ人と、名簿に書いた人が同じ', () => {
+    expect(accepted({})).toBe(true);
+    expect(accepted({ accountId: ID })).toBe(false);
+    expect(accepted({ accountId: null })).toBe(false);
+    expect(accepted({ roster: rosterOf([ID]) })).toBe(false);
+    expect(accepted({ accountId: null, roster: rosterOf([ID]) })).toBe(true);
+    expect(accepts(chooseSuccessorRequestSchema, without(choice, 'accountId'))).toBe(false);
+  });
+
+  it('オーナーの分の印を足せるのは、選んでいる間だけ', () => {
+    const everyone = ids(MAX_HOUSEHOLD_MEMBERS);
+    const [accountId = ''] = everyone;
+    const named = (people: readonly string[]) => ({
+      accountId,
+      roster: { ...rosterOf(people), successor: accountId },
+    });
+    expect(accepted(named(everyone))).toBe(true);
+    expect(accepted({ accountId: null, roster: rosterOf(everyone) })).toBe(false);
+    expect(accepted(named(ids(MAX_HOUSEHOLD_MEMBERS + 1)))).toBe(false);
+  });
+});
+
+it('引き継ぎの申し出と、替える要求の形', () => {
+  const offer = { authKey: KEY, id: ID, event: keyedEvent };
+  expect(accepts(requestTakeoverRequestSchema, offer)).toBe(true);
+  expect(accepts(requestTakeoverRequestSchema, { ...offer, event })).toBe(false);
+  expect(accepts(requestTakeoverRequestSchema, without(offer, 'authKey'))).toBe(false);
+  const messages = [ID, OTHER].map((accountId) => ({ accountId, content }));
+  const takeover = { authKey: KEY, id: ID, keyVersion: 1, term: 2, messages, event };
+  expect(accepts(completeTakeoverRequestSchema, takeover)).toBe(true);
+  expect(accepts(completeTakeoverRequestSchema, { ...takeover, term: 1 })).toBe(false);
+  expect(accepts(completeTakeoverRequestSchema, without(takeover, 'authKey'))).toBe(false);
+  // だれがオーナーになるかは、サーバーが選ばれた人と比べる
+  expect(accepts(completeTakeoverRequestSchema, { ...takeover, accountId: ID })).toBe(false);
 });
 
 it('招待を取り消すとき、鍵の入れ替えの印は、付けたときだけ', () => {

@@ -106,6 +106,9 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   const wireHousehold = defineMiddleware<AppEnv>(async (c, next) => {
     if (c.env.LIBRARY_ENABLED !== 'true') return c.notFound();
     c.set('household', householdDependencies(c.env, now));
+    c.set('announce', (notice) => {
+      sendAfterResponse(c, [notice]);
+    });
     return next();
   });
 

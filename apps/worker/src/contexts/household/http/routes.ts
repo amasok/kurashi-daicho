@@ -34,6 +34,7 @@ import {
   respond,
   whenEnabled,
 } from './respond.ts';
+import { takeoverRoutes } from './takeover-routes.ts';
 
 export type { HouseholdVariables } from './respond.ts';
 
@@ -263,6 +264,7 @@ export function sharedRoutes() {
   });
 
   routes.route('/', handoverRoutes());
+  routes.route('/', takeoverRoutes());
 
   return routes;
 }

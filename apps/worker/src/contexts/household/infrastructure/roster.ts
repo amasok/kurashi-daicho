@@ -1,8 +1,9 @@
 import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
 import { type SQL, sql } from 'drizzle-orm';
 import type { NewRoster, StoredRoster } from '../application/ports.ts';
-import { latestOf } from './conditions.ts';
+import { checked, latestOf } from './conditions.ts';
 import { households } from './schema.ts';
+import { chosen } from './takeovers.ts';
 
 // 名簿 (docs/stage-5.md の「名簿」)。households の行に置くので、ほかの列と一緒に書ける
 
@@ -14,14 +15,24 @@ interface RosterColumn {
   readonly seals: Readonly<Record<string, string>>;
 }
 
-/** 前の版の続きか。渡さなければ、確かめることはない */
+/** 前の版の続きで、あとを頼む人がいま選べる人か。渡さなければ、確かめることはない */
 export const rosterFollows = (vaultId: SQL, roster: NewRoster | undefined): SQL =>
   roster
-    ? sql`${latestOf(sql`(SELECT listed.roster_version FROM households AS listed WHERE listed.vault_id = ${vaultId})`, vaultId)} + 1 = ${roster.version}`
+    ? sql`${successorFits(vaultId, roster)} AND ${latestOf(sql`(SELECT listed.roster_version FROM households AS listed WHERE listed.vault_id = ${vaultId})`, vaultId)} + 1 = ${roster.version}`
     : sql`1`;
 
 /**
- * households の行に書く値。渡さなければ、前のものを残す
+ * オーナーのほかの、いまも「編集できる」メンバー。戻した後は、取り消した人が名簿に戻っていることがあるので、
+ * 確かめ直しが済むまで書き写させない。切り離されたかは見ない。作り直しただけでは、選んだことを消さないため
+ */
+const successorFits = (vaultId: SQL, { successor }: NewRoster): SQL =>
+  successor === undefined
+    ? sql`1`
+    : sql`${checked(vaultId)} AND EXISTS (SELECT 1 FROM household_members AS next JOIN households AS host ON host.vault_id = next.vault_id WHERE next.vault_id = ${vaultId} AND next.account_id = ${successor} AND next.account_id IS NOT host.manager_id AND next.role = 'edit' AND next.ended_at IS NULL)`;
+
+/**
+ * households の行に書く値。渡さなければ、前のものを残す。
+ * 書けるのはオーナーだけなので、引き継ぎの申し出も取りやめになる
  * @param keyVersion 名簿を暗号化した鍵の版
  */
 export function rosterValues(roster: NewRoster | undefined, keyVersion: number) {
@@ -30,6 +41,7 @@ export function rosterValues(roster: NewRoster | undefined, keyVersion: number) 
     // 印に入れた代は、いまのオーナーの代
     roster: sql`json_set(${partsOf(roster, keyVersion)}, '$.term', ${households.term})`,
     rosterVersion: roster.version,
+    ...chosen(roster.successor),
   };
 }
 

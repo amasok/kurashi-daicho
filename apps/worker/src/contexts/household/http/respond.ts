@@ -1,12 +1,14 @@
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { z } from 'zod';
-import { hasState, type OpenSession, type Session } from '../../identity/index.ts';
+import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
 import type { HouseholdDependencies, Outcome, Refusal } from '../application/ports.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
 export interface HouseholdVariables {
   household: HouseholdDependencies;
+  /** 書き終えた知らせのメールを、応答の後に送る */
+  announce: (notice: Notice) => void;
   session: Session | undefined;
 }
 

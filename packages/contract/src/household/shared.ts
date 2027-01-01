@@ -126,7 +126,13 @@ export const removeMembersRequestSchema = z
   .refine(({ members, removed }) => {
     const ids = [...members, ...removed].map(({ accountId }) => accountId);
     return new Set(ids).size === ids.length;
-  });
+  })
+  // 外す人に、あとを頼ませない
+  .refine(
+    ({ roster, members }) =>
+      roster?.successor === undefined ||
+      members.some(({ accountId }) => accountId === roster.successor),
+  );
 export type RemoveMembersRequest = z.infer<typeof removeMembersRequestSchema>;
 
 /** 抜ける */
@@ -227,6 +233,16 @@ export type CancelHandoverRequest = z.infer<typeof cancelHandoverRequestSchema>;
 export const acceptHandoverRequestSchema = z.strictObject({ authKey: authKeySchema, id: idSchema });
 export type AcceptHandoverRequest = z.infer<typeof acceptHandoverRequestSchema>;
 
+/** いまのメンバー全員への伝言。自分も入れる */
+const messagesSchema = z
+  .array(z.strictObject({ accountId: idSchema, content: handoverContentSchema }))
+  .min(2)
+  .max(MAX_HOUSEHOLD_MEMBERS)
+  .refine((all) => new Set(all.map(({ accountId }) => accountId)).size === all.length);
+
+/** 新しい代。いまの代と `versionFloor` の大きいほうに 1 を足したもの */
+const nextTermSchema = versionSchema.min(2);
+
 /** オーナーを替える */
 export const completeHandoverRequestSchema = z.strictObject({
   authKey: authKeySchema,
@@ -235,17 +251,44 @@ export const completeHandoverRequestSchema = z.strictObject({
   /** 新しいオーナー。頼んだ相手と違えば断る */
   accountId: idSchema,
   keyVersion: versionSchema,
-  /** 新しい代。いまの代と `versionFloor` の大きいほうに 1 を足したもの */
-  term: versionSchema.min(2),
-  /** いまのメンバー全員への伝言。自分も入れる */
-  messages: z
-    .array(z.strictObject({ accountId: idSchema, content: handoverContentSchema }))
-    .min(2)
-    .max(MAX_HOUSEHOLD_MEMBERS)
-    .refine((all) => new Set(all.map(({ accountId }) => accountId)).size === all.length),
+  term: nextTermSchema,
+  messages: messagesSchema,
   event: newEventSchema,
 });
 export type CompleteHandoverRequest = z.infer<typeof completeHandoverRequestSchema>;
+
+/** あとを頼む人を選ぶか、取り消す (docs/takeover.md)。名簿にも同じ人を書く */
+export const chooseSuccessorRequestSchema = z
+  .strictObject({
+    authKey: authKeySchema,
+    keyVersion: versionSchema,
+    /** 取り消すなら null */
+    accountId: idSchema.nullable(),
+    roster: newRosterSchema,
+  })
+  .refine(({ accountId, roster }) => (roster.successor ?? null) === accountId);
+export type ChooseSuccessorRequest = z.infer<typeof chooseSuccessorRequestSchema>;
+
+/** オーナーの引き継ぎを申し出る。まだ何も替わらず、伝言も作らない */
+export const requestTakeoverRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  /** 申し出の ID */
+  id: idSchema,
+  event: keyedEventSchema,
+});
+export type RequestTakeoverRequest = z.infer<typeof requestTakeoverRequestSchema>;
+
+/** 引き継いで、自分がオーナーになる。伝言は `sealTakeover` で作る */
+export const completeTakeoverRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  /** 申し出の ID */
+  id: idSchema,
+  keyVersion: versionSchema,
+  term: nextTermSchema,
+  messages: messagesSchema,
+  event: newEventSchema,
+});
+export type CompleteTakeoverRequest = z.infer<typeof completeTakeoverRequestSchema>;
 
 /** 保管庫をなくす */
 export const disbandRequestSchema = z.strictObject({ authKey: authKeySchema });
@@ -257,6 +300,14 @@ const storedNameSchema = z.object({
   version: versionSchema,
 });
 
+const keyWrapSchema = z.object({ kind: z.enum(['shared', 'member']), wrap: wrappedKeySchema });
+const rosterSchema = z.object({
+  version: versionSchema,
+  term: versionSchema,
+  keyVersion: versionSchema,
+  content: rosterContentSchema,
+});
+
 const sharedHouseholdSchema = z.object({
   id: idSchema,
   keyVersion: versionSchema,
@@ -266,7 +317,7 @@ const sharedHouseholdSchema = z.object({
   term: versionSchema,
   name: storedNameSchema,
   /** いまの版の鍵の、自分の包み。`member` は、オーナーから届いたままのもの。どちらもなければ null */
-  keyWrap: z.object({ kind: z.enum(['shared', 'member']), wrap: wrappedKeySchema }).nullable(),
+  keyWrap: keyWrapSchema.nullable(),
   /**
    * 前の版の鍵。古い順。`key` は、`keyVersion` の鍵で暗号化した `previousVersion` の鍵。
    * いまの版から順にたどると、どの版でも開ける
@@ -308,15 +359,21 @@ const sharedHouseholdSchema = z.object({
   agentPeople: z.boolean().default(false),
   /**
    * 名簿。まだなければ null。端末は、`term` と `version` の順で、見たことのあるものより古ければ使わない。
-   * `seal` は自分への印で、オーナーか、印のない人には null
+   * `seal` は自分への印で、印のない人には null。オーナーの分は、あとを頼む人を選んでいる間だけある
    */
-  roster: z
+  roster: rosterSchema.extend({ seal: wrappedKeySchema.nullable() }).nullable().default(null),
+  /**
+   * サーバーの言う、あとを頼む人。画面に出すのも、次の名簿に書き写すのも、名簿を自分への印で開いた中身のほうを使う
+   */
+  successor: idSchema.nullable().default(null),
+  /** オーナーの引き継ぎの申し出。申し出ていなければ null */
+  takeover: z
     .object({
-      version: versionSchema,
-      term: versionSchema,
-      keyVersion: versionSchema,
-      content: rosterContentSchema,
-      seal: wrappedKeySchema.nullable(),
+      /** 取りやめになったら null */
+      id: idSchema.nullable(),
+      requestedAt: timestampSchema,
+      /** 替えられる日時。オーナーに知らせを送れるまで null */
+      readyAt: timestampSchema.nullable(),
     })
     .nullable()
     .default(null),
@@ -345,7 +402,7 @@ const sharedHouseholdSchema = z.object({
     .default(null),
   /**
    * 新しいオーナーを伝える、自分への伝言。代の順。端末は、覚えているオーナーの次の代から順にたどり、
-   * 1 つでも開けなければ止める。`managerId` は伝えた人
+   * 1 つでも開けなければ止める。`managerId` は伝えた人。譲ったなら前のオーナーで、引き継いだなら新しいオーナー
    */
   handoverMessages: z
     .array(
@@ -354,6 +411,16 @@ const sharedHouseholdSchema = z.object({
         managerId: idSchema,
         keyVersion: versionSchema,
         content: handoverContentSchema,
+        /** 引き継いだときだけ。`openTakeover` で確かめる。譲ったときは null で、`openHandover` で開く */
+        takeover: z
+          .object({
+            /** 前のオーナーの名簿と、自分への印 */
+            roster: rosterSchema.extend({ seal: wrappedKeySchema }),
+            /** そのときの版の鍵の、自分の包み */
+            keyWrap: keyWrapSchema.nullable(),
+          })
+          .nullable()
+          .default(null),
       }),
     )
     .default([]),

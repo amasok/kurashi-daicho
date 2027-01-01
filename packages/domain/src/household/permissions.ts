@@ -35,6 +35,10 @@ const RULES = {
   'hand-over': { manager: 'yes', edit: 'no', view: 'no' },
   /** 譲る頼みを、引き受けるか断る。頼まれた人かどうかは、別に確かめる */
   'answer-handover': { manager: 'no', edit: 'yes', view: 'no' },
+  /** あとを頼む人を選ぶ・取り消す */
+  'choose-successor': { manager: 'yes', edit: 'no', view: 'no' },
+  /** オーナーの引き継ぎを申し出る、替える。選ばれた人かどうかは、別に確かめる */
+  'take-over': { manager: 'no', edit: 'yes', view: 'no' },
   /** 抜ける。オーナーは、譲ってから */
   leave: { manager: 'no', edit: 'yes', view: 'yes' },
 } as const satisfies Record<string, Record<HouseholdRole, Rule>>;
