@@ -216,10 +216,15 @@ test.describe('読み込みを止める', () => {
     await page.goto('/money/dividends');
     const detail = page.locator('.detail-pane');
     await expect(detail.getByText(FAILED)).toBeVisible();
+    // 時計を止めておく。「開いています」に替わると、持ち越した失敗も消えて、見分けられない
+    await page.clock.install();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
     await row(page, '架空の食洗機').click();
+    await expect(page).toHaveURL(/\/products\//);
     // まだ待っているだけの記録に、お金の失敗を出さない
-    await expect(detail.getByText('開いています')).toBeVisible();
     await expect(page.getByText(FAILED)).toHaveCount(0);
+    await page.clock.runFor(1_000);
+    await expect(detail.getByText('開いています')).toBeVisible();
     release();
     await expect(title(page, '架空の食洗機')).toBeVisible();
 
