@@ -85,7 +85,9 @@ export function MonthScreen({
     [listed, month, today, signals.enabled, signals.done, accountId, now],
   );
   const showsDividends = hasAssets(state.entries) || paid.length > 0;
-  const hasPaid = dividends.paidRows.length > 0 || dividends.plannedRows.length > 0;
+  const hasPaid =
+    dividends.paidRows.length > 0 || dividends.plannedRows.length > 0 || dividends.lacksDollars;
+  const showsYen = ({ currency, previous }: MonthChange) => currency !== previous.currency;
   const hasPayments = payments.all.rows.length > 0 || payments.unknown.length > 0;
   const empty = [
     ...(hasPayments ? [] : ['支払い']),
@@ -133,6 +135,7 @@ export function MonthScreen({
                 )}
                 <ActiveConditions narrowed={narrowed} text="しぼった分だけで計算しています。" />
                 <Dividends dividends={dividends} Link={Link} />
+                {hasPaid && choice.rateNote}
               </section>
             )}
             {tasks.length > 0 && (
@@ -140,7 +143,11 @@ export function MonthScreen({
                 <h2>期限とやること</h2>
                 <ul className="rows">
                   {tasks.map((task) => (
-                    <TaskRow key={`${task.entry.id} ${task.id}`} task={task} Link={Link} />
+                    <TaskRow
+                      key={`${task.entry.id} ${task.what} ${task.id}`}
+                      task={task}
+                      Link={Link}
+                    />
                   ))}
                 </ul>
               </section>
@@ -157,6 +164,16 @@ export function MonthScreen({
                     />
                   ))}
                 </ul>
+                {changes.some(showsYen) &&
+                  (rate ? (
+                    <RateNote rate={rate} today={today}>
+                      {CARD_NOTE}
+                    </RateNote>
+                  ) : (
+                    <p className="aside">
+                      ドル円のレートを読めなかったので、通貨が替わった契約の差を出していません。
+                    </p>
+                  ))}
               </section>
             )}
             {empty.length > 0 && (
@@ -267,20 +284,23 @@ function Payments({
   return (
     <section className="section" aria-label="支払い">
       <h2>支払い</h2>
-      {all.rows.length > 0 && all.total !== undefined && (
-        <dl className="totals asset-totals">
-          <div>
-            <dt>この月の合計</dt>
-            <dd>{sum(all)}</dd>
-          </div>
-          {isNow && coming.total !== undefined && (
-            <div>
-              <dt>あと（今日から月末まで）</dt>
-              <dd>{sum(coming)}</dd>
-            </div>
-          )}
-        </dl>
-      )}
+      {all.rows.length > 0 &&
+        (all.total !== undefined || (isNow && coming.total !== undefined)) && (
+          <dl className="totals asset-totals">
+            {all.total !== undefined && (
+              <div>
+                <dt>この月の合計</dt>
+                <dd>{sum(all)}</dd>
+              </div>
+            )}
+            {isNow && coming.total !== undefined && (
+              <div>
+                <dt>あと（今日から月末まで）</dt>
+                <dd>{sum(coming)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
       {isNow
         ? (
             [

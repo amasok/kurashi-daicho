@@ -291,6 +291,19 @@ describe('配当・分配金', () => {
     }
     expect(all).toBeGreaterThan(0);
   });
+
+  it('レートがなくて見込みに入らないドル建ての予定があれば、その月だけ伝える', () => {
+    const keeps = keeperOf({ filter: {}, query: '' });
+    const lacks = (month: string, rates: readonly UsdRate[]) => {
+      const rows = dividendRows(listAssets(entries, [], TODAY, false, rates, keeps));
+      const paid = listPaid(entries, [], TODAY, rates, keeps);
+      return monthDividends(rows, paid, monthOf(month, TODAY), TODAY).lacksDollars;
+    };
+    expect(['2026-03', '2027-02', '2027-03'].map((month) => lacks(month, []))).toEqual([
+      ...[false, false, true],
+    ]);
+    expect(lacks('2027-03', RATES)).toBe(false);
+  });
 });
 
 describe('期限とやること', () => {
@@ -340,6 +353,13 @@ describe('期限とやること', () => {
         history: [
           { id: 'h', on: day('2026-12-01'), deadlineId: 'd', previousDueOn: day('2026-12-10') },
         ],
+      }),
+      entry('更新してから手放した', {
+        deadlines: [due('renew', '2027-12-10')],
+        history: [
+          { id: 'h', on: day('2026-11-05'), deadlineId: 'd', previousDueOn: day('2026-12-10') },
+        ],
+        disposedOn: day('2026-11-20'),
       }),
       entry('まだ', { deadlines: [due('renew', '2026-12-20')] }),
       entry('自動', { deadlines: [due('auto', '2026-01-25', { months: 1, notice: [7] })] }),

@@ -5,6 +5,7 @@ import {
   amountChanges,
   type CalendarDate,
   careLogOf,
+  comingDividends,
   currentPriceEntry,
   dateInJapan,
   deadlinesOf,
@@ -24,6 +25,7 @@ import {
 } from '@torisetsu/domain/library';
 import { nextRound } from '@torisetsu/domain/reminder';
 import { comingRound, dueRound } from '../../reminder/index.ts';
+import { isInDollars } from './assets.ts';
 import { hasCare } from './care-input.ts';
 import { dividendYear, type PaidDividend, plannedIn, yenOf } from './dividend-year.ts';
 import type { DividendRow } from './dividends.ts';
@@ -190,13 +192,15 @@ export interface MonthDividends {
   readonly paidRows: readonly PaidDividend[];
   /** 見込み。銘柄ごと。名前の順 */
   readonly plannedRows: readonly { readonly entry: ProductEntry; readonly yen: number }[];
+  /** 円に直せず、見込みに入っていない、ドル建ての予定がある */
+  readonly lacksDollars: boolean;
 }
 
 /** @param rows,paid 「配当の予定」と同じ人と条件でしぼったもの */
 export function monthDividends(
   rows: readonly DividendRow[],
   paid: readonly PaidDividend[],
-  { first }: Month,
+  { first, when }: Month,
   today: CalendarDate,
 ): MonthDividends {
   const [year, month] = [Number(first.slice(0, 4)), Number(first.slice(5, 7))];
@@ -213,6 +217,14 @@ export function monthDividends(
   return {
     ...{ paid: sums?.paid ?? 0, planned: sums?.planned ?? 0, isAbout: sums?.isAbout ?? false },
     paidRows: paid.filter(({ on }) => on.slice(0, 7) === first.slice(0, 7)).sort(byDay),
+    lacksDollars:
+      when !== 'past' &&
+      rows.some(
+        ({ entry, lots }) =>
+          lots.length === 0 &&
+          isInDollars(entry) &&
+          comingDividends(entry.product, today).some((each) => each.month === month),
+      ),
     plannedRows: [...planned]
       .map(([entry, yen]) => ({ entry, yen }))
       .sort((a, b) => COLLATOR.compare(nameOf(a.entry), nameOf(b.entry))),
@@ -296,6 +308,8 @@ function recorded(entry: ProductEntry, month: Month): MonthTask[] {
     if (deadlineId === undefined || previousDueOn === undefined || renewed.has(deadlineId))
       continue;
     if (!isIn(month, previousDueOn)) continue;
+    // 早めに更新して、その期限が来る前に手放した
+    if (disposedOn !== undefined && previousDueOn > disposedOn) continue;
     const name = deadlines.find(({ id }) => id === deadlineId)?.name ?? '期限';
     const id = `renewed ${deadlineId}`;
     renewed.set(deadlineId, {
