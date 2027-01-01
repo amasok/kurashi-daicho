@@ -15,8 +15,12 @@ import { RELEASE_NOTES } from '../../apps/web/src/app/release-notes.ts';
 const LIMITS = {
   /** 最初に読む分。起動・ログイン・期限・一覧と、端末と送信の仕組み */
   index: 1_120,
-  /** 記録を見る・直す画面と、お金 */
-  'record-screens': 345,
+  /** 記録を見る・直す画面 */
+  'record-screens': 190,
+  /** お金 (支払い・資産・配当) */
+  'money-screens': 70,
+  /** 記録を見る・直す画面と、お金の両方で使うもの */
+  'shared-screens': 106,
   /** 設定から先 */
   'settings-screens': 145,
   /** ドルの相場の、これまでの分。ドル建てのものがあるときだけ読む */
@@ -26,6 +30,8 @@ const LIMITS = {
 let dist: string;
 /** 名前 (ハッシュを除く) → ファイル */
 let scripts: Map<string, string>;
+/** 名前の一覧。同じ名前が 2 つあれば、2 つとも入る */
+let names: string[];
 
 beforeAll(async () => {
   dist = await mkdtemp(join(tmpdir(), 'kurashi-bundle-'));
@@ -39,12 +45,12 @@ beforeAll(async () => {
     },
   );
   const files = await readdir(join(dist, 'assets'));
-  scripts = new Map(
-    files
-      // PDF を描く部屋は、PDF を開いたときに、アプリが読んで渡す
-      .filter((name) => name.endsWith('.js') && !name.startsWith('pdf-room-'))
-      .map((name) => [name.replace(/-.{8}\.js$/, ''), name]),
-  );
+  const found = files
+    // PDF を描く部屋は、PDF を開いたときに、アプリが読んで渡す
+    .filter((name) => name.endsWith('.js') && !name.startsWith('pdf-room-'))
+    .map((name) => [name.replace(/-.{8}\.js$/, ''), name] as const);
+  names = found.map(([name]) => name);
+  scripts = new Map(found);
 }, 120_000);
 
 afterAll(async () => {
@@ -52,7 +58,8 @@ afterAll(async () => {
 });
 
 it('画面のコードは、決めた塊だけに分かれている', () => {
-  expect([...scripts.keys()].sort()).toEqual(Object.keys(LIMITS).sort());
+  // 名前で見るだけだと、同じ名前の塊が 2 つできても分からない
+  expect(names.sort()).toEqual(Object.keys(LIMITS).sort());
 });
 
 it('最初に読む JS は、1 つだけ', async () => {

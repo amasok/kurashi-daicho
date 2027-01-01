@@ -194,6 +194,10 @@ export default defineConfig({
         about: resolve(import.meta.dirname, 'about/index.html'),
       },
       output: {
+        // 記録の画面とお金の両方で使うものは、bundler が 1 つの塊に分ける。中の 1 つのファイルの名前が
+        // 付くので、分かる名前に替える (docs/design.md の「後から読む画面」)
+        chunkFileNames: ({ isDynamicEntry }) =>
+          `assets/${isDynamicEntry ? '[name]' : 'shared-screens'}-[hash].js`,
         // 紹介のページだけで使うものは 1 つの場所に集め、下の globIgnores で端末に置かない
         assetFileNames: ({ originalFileNames }) =>
           originalFileNames.length > 0 &&

@@ -121,7 +121,14 @@ test('起動、URL、戻る・進む、通知、招待のリンク、電波な�
   await turnOn(page);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await watchLeaks(page);
-  for (const path of ['/', detail, '/settings', '/join#kakuu-no-himitsu']) {
+  for (const path of [
+    '/',
+    detail,
+    '/money',
+    '/money/dividends',
+    '/settings',
+    '/join#kakuu-no-himitsu',
+  ]) {
     await page.goto(path);
     await nothingShown(page);
   }

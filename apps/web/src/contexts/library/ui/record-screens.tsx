@@ -1,4 +1,4 @@
-// 起動のときには読まない画面。1 つの塊にまとめ、late-screens.ts から読む
+// 起動のときには読まない画面のうち、記録を見る・直すもの。1 つの塊にまとめ、late-screens.ts から読む
 import { type ComponentProps, type ReactNode } from 'react';
 import type { CalendarDate } from '@torisetsu/domain/library';
 import { type ProductEntry } from '../application/state.ts';
@@ -10,7 +10,6 @@ import {
   SplitScreen,
 } from './asset-form.tsx';
 import { BalanceScreen } from './balance-form.tsx';
-import type { AssetSearch } from './asset-filter.tsx';
 import { AskedScreen } from './asked-form.tsx';
 import { type CarLogProps, CarLogScreen } from './car-log.tsx';
 import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
@@ -18,21 +17,19 @@ import { DeadlineScreen } from './deadline-form.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { BenefitScreen } from './benefit-form.tsx';
 import { DividendScreen } from './dividend-form.tsx';
-import { DividendPlanScreen, HighDividendScreen, YieldScreen } from './dividend-screens.tsx';
 import { DocumentScreen } from './document.tsx';
+import { Drawn, type Drawings, isIn } from './drawings.tsx';
 import { FillScreen } from './fuel-form.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
-import { type Route, type Routes, type ScreenName, type TopScreen } from './navigation.ts';
+import type { MoneyScreen, Routes, ScreenName, TopScreen } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { PlanScreen } from './plan-form.tsx';
-import { PlanListScreen } from './plan-list.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
-import { StaleAssetsScreen } from './stale-assets.tsx';
 import { StockScreen } from './stock-form.tsx';
 import { StockSplitScreen } from './stock-split.tsx';
 import { NewTradeScreen, TradeScreen } from './trade-form.tsx';
@@ -40,8 +37,6 @@ import { VehicleScreen } from './vehicle.tsx';
 import { EditGate } from './vault.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { UnsentScreen } from './waiting.tsx';
-
-export { MoneyPane } from './money.tsx';
 
 /** 一覧の横か上に出す画面に渡すもの */
 interface Editing {
@@ -53,7 +48,6 @@ interface Editing {
 interface Details extends Editing {
   /** 「見るだけ」の保管庫のものには、足す・直す・消すを出さない */
   readonly viewOnly: boolean;
-  readonly search: AssetSearch;
   readonly carLog: Pick<CarLogProps, 'view' | 'onView'>;
   readonly product: Pick<
     ComponentProps<typeof ProductScreen>,
@@ -65,21 +59,9 @@ interface Details extends Editing {
 /** 1 つの画面だけを、画面いっぱいに出すもの */
 type PageName = 'deleted' | 'export' | 'unsent';
 /** 一覧の横か上に出すもののうち、LibraryScreens の状態を使うか、「見るだけ」でも開けるもの */
-type DetailName =
-  | 'product'
-  | 'car-log'
-  | 'document'
-  | 'stale-assets'
-  | 'dividends'
-  | 'yields'
-  | 'high-dividends'
-  | 'plans'
-  | 'new';
+type DetailName = 'product' | 'car-log' | 'document' | 'new';
 /** そのほか。navigation.ts の表に画面を足すと、まずここに入り、`EDITS` にないと型エラーになる */
-type EditName = Exclude<ScreenName, TopScreen | PageName | DetailName>;
-type Drawings<Name extends ScreenName, Given> = {
-  readonly [Each in Name]: (route: Routes[Each], given: Given) => ReactNode;
-};
+type EditName = Exclude<ScreenName, TopScreen | MoneyScreen | PageName | DetailName>;
 
 /** 足す・直す画面。「見るだけ」の保管庫のものには開かせない (EditGate) */
 const EDITS: Drawings<EditName, Editing> = {
@@ -304,21 +286,6 @@ const DETAILS: Drawings<DetailName, Details> = {
       documentId={route.documentId}
     />
   ),
-  'stale-assets': (_route, { screen, today }) => (
-    <StaleAssetsScreen {...screen} key="stale-assets" today={today} />
-  ),
-  dividends: (_route, { screen, today, search }) => (
-    <DividendPlanScreen {...screen} key="dividends" today={today} search={search} />
-  ),
-  yields: (_route, { screen, today, search }) => (
-    <YieldScreen {...screen} key="yields" today={today} search={search} />
-  ),
-  'high-dividends': (_route, { screen, today, search }) => (
-    <HighDividendScreen {...screen} key="high-dividends" today={today} search={search} />
-  ),
-  plans: (_route, { screen, today, search }) => (
-    <PlanListScreen {...screen} key="plans" today={today} search={search} />
-  ),
   new: (_route, { screen, today, adding }) => (
     <ProductForm {...screen} {...adding} key="new" entry={null} today={today} isNew />
   ),
@@ -333,26 +300,6 @@ const PAGES: Drawings<
   export: (_route, { exportScreen }) => exportScreen,
   unsent: (_route, { screen }) => <UnsentScreen {...screen} />,
 };
-
-/** 画面の名前から選んで描く。描く途中の例外を ScreenBoundary が受けられるように、部品にする */
-function Drawn<Name extends ScreenName, Given>({
-  drawings,
-  route,
-  given,
-}: {
-  drawings: Drawings<Name, Given>;
-  route: Routes[Name];
-  given: Given;
-}): ReactNode {
-  // 名前と、道から読んだものの組は、`Routes` が決めている
-  const drawing = drawings[route.screen] as (route: Routes[Name], given: Given) => ReactNode;
-  return drawing(route, given);
-}
-
-const isIn = <Name extends ScreenName>(
-  drawings: { readonly [Each in Name]: unknown },
-  route: Route,
-): route is Routes[Name] => Object.hasOwn(drawings, route.screen);
 
 /** 一覧の横か上に出すもの */
 export function DetailScreen({

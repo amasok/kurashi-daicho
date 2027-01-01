@@ -9,9 +9,20 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { signUp } from './support/identity.ts';
-import { add, button, enter, fill, row, startNew, tab, title } from './support/library.ts';
+import {
+  add,
+  button,
+  enter,
+  fill,
+  pressReady,
+  row,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 const RECORDS = /\/assets\/record-screens-[^/]+\.js$/;
+const MONEY = /\/assets\/money-screens-[^/]+\.js$/;
 const SETTINGS = /\/assets\/settings-screens-[^/]+\.js$/;
 const FAILED = 'この画面を読み込めませんでした';
 
@@ -25,7 +36,7 @@ test.beforeEach(() => {
 /** はじめの画面が出た後に、残りの画面も読み終わる */
 const readAhead = (page: Page) =>
   Promise.all(
-    [RECORDS, SETTINGS].map((file) =>
+    [RECORDS, MONEY, SETTINGS].map((file) =>
       page.waitForEvent('requestfinished', { predicate: (request) => file.test(request.url()) }),
     ),
   );
@@ -41,6 +52,14 @@ async function openEverything(page: Page, name: string): Promise<void> {
   await expect(title(page, '消したもの')).toBeVisible();
   await tab(page, '一覧').click();
   await enter(page, { 製品の名前: name });
+  // 「お金」は、続く支払いがあるときだけ、下のメニューに出る
+  await tab(page, '一覧').click();
+  await startNew(page, '契約');
+  await fill(page, { 名前: '架空の動画配信', 金額: '990' });
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空の動画配信')).toBeVisible();
+  await tab(page, 'お金').click();
+  await expect(page.locator('.totals dd').first()).toHaveText('990円');
 }
 
 test('はじめて開いた後に電波が切れても、まだ開いていない画面が開ける', async ({
@@ -66,6 +85,8 @@ test('電波のない所で起動しても、後から読む画面が端末か�
   for (const [path, name] of [
     [record, '架空の加湿器'],
     [`${record}/edit`, '編集'],
+    ['/money', 'お金'],
+    ['/money/dividends', '配当の予定'],
     ['/settings', '設定'],
     ['/settings/export', '全部書き出す'],
   ] as const) {

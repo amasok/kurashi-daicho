@@ -1,9 +1,22 @@
 // 後から読む画面を壊しにいく (docs/design.md の「後から読む画面」)。中身は架空のもの
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { signUp } from './support/identity.ts';
-import { add, button, enter, fill, row, startNew, tab, title } from './support/library.ts';
+import {
+  add,
+  button,
+  enter,
+  fill,
+  openDetails,
+  pressReady,
+  row,
+  sent,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 const RECORDS = /\/assets\/record-screens-[^/]+\.js$/;
+const MONEY = /\/assets\/money-screens-[^/]+\.js$/;
 const SETTINGS = /\/assets\/settings-screens-[^/]+\.js$/;
 const FAILED = 'この画面を読み込めませんでした';
 const AGAIN = '招待のリンクは、読み直した後に、もう一度開いてください。';
@@ -122,17 +135,21 @@ test.describe('読み込みを止める', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route(RECORDS, async (route) => {
-      await held;
-      await route.continue();
-    });
+    for (const file of [RECORDS, MONEY]) {
+      await page.route(file, async (route) => {
+        await held;
+        await route.continue();
+      });
+    }
     await page.goto('/list');
-    const asked = page.waitForRequest(RECORDS);
+    const askedRecord = page.waitForRequest(RECORDS);
     await row(page, '架空の炊飯器').click();
-    const chunk = (await asked).url();
+    await askedRecord;
     await button(page, '戻る').click();
     await expect(row(page, '架空の炊飯器')).toBeVisible();
+    const askedMoney = page.waitForRequest(MONEY);
     await page.goto('/money');
+    const chunk = (await askedMoney).url();
     await expect(title(page, 'お金')).toBeVisible();
     await tab(page, '設定').click();
     await expect(title(page, '設定')).toBeVisible();
@@ -146,6 +163,7 @@ test.describe('読み込みを止める', () => {
     // 広い画面で読めないとき。左のお金だけが失敗し、一覧と、横の「戻る」は使える
     await page.unrouteAll({ behavior: 'wait' });
     await page.route(RECORDS, gone);
+    await page.route(MONEY, gone);
     await page.setViewportSize({ width: 1200, height: 844 });
     await page.goto('/money');
     await expect(page.getByRole('alert').filter({ hasText: FAILED })).toHaveCount(1);
@@ -163,9 +181,56 @@ test.describe('読み込みを止める', () => {
     await expect(row(page, '架空の炊飯器')).toBeVisible();
 
     await page.unroute(RECORDS, gone);
+    await page.unroute(MONEY, gone);
     await page.goto('/money');
     await expect(title(page, 'お金')).toBeVisible();
     await expect(page.getByText(FAILED)).toHaveCount(0);
+    expect(crashes).toEqual([]);
+  });
+
+  test('お金の塊だけが読めなくても、記録は開け、失敗の表示を持ち越さず、読み直すと開ける', async ({
+    page,
+  }) => {
+    await signUp(page, 'e2e-495@example.com');
+    await tab(page, '一覧').click();
+    await startNew(page);
+    await openDetails(page);
+    await fill(page, { 製品の名前: '架空の食洗機' });
+    await page.getByLabel('保証の長さ').selectOption('終わりの日を入れる');
+    await fill(page, { 保証の終わりの日: '2099-01-01' });
+    await pressReady(page, '保存する');
+    await expect(title(page, '架空の食洗機')).toBeVisible();
+    await sent(page);
+    const crashes = watchCrashes(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(MONEY, gone);
+    await page.route(RECORDS, async (route) => {
+      await held;
+      await route.continue();
+    });
+    // 左に期限、右に配当の予定。右だけが失敗する
+    await page.setViewportSize({ width: 1200, height: 844 });
+    await page.goto('/money/dividends');
+    const detail = page.locator('.detail-pane');
+    await expect(detail.getByText(FAILED)).toBeVisible();
+    await row(page, '架空の食洗機').click();
+    // まだ待っているだけの記録に、お金の失敗を出さない
+    await expect(detail.getByText('開いています')).toBeVisible();
+    await expect(page.getByText(FAILED)).toHaveCount(0);
+    release();
+    await expect(title(page, '架空の食洗機')).toBeVisible();
+
+    await page.goto('/money');
+    await expect(page.locator('.list-pane').getByText(FAILED)).toBeVisible();
+    await page.unroute(MONEY, gone);
+    await button(page, '読み直す').click();
+    await expect(title(page, 'お金')).toBeVisible();
+    await expect(page.getByText(FAILED)).toHaveCount(0);
+    await page.goto('/money/dividends');
+    await expect(title(page, '配当の予定')).toBeVisible();
     expect(crashes).toEqual([]);
   });
 });

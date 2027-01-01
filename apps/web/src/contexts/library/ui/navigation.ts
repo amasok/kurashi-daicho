@@ -101,7 +101,8 @@ export const DIVIDEND_PLAN = 'plan';
 
 /**
  * すべての画面。道・道から読むもの・入力の画面かを、ここだけに書く。画面を足すときは、ここに 1 行と、
- * record-screens.tsx の表に描くものを足す。どちらかを忘れると、型エラーになる
+ * record-screens.tsx の表に描くものを足す。お金の画面なら、`MONEY_SCREENS` と money-screens.tsx の表に足す。
+ * どれかを忘れると、型エラーになる
  */
 const SCREENS = {
   deadlines: view('/', {}),
@@ -188,6 +189,12 @@ export type Routes = {
   readonly [Name in ScreenName]: { readonly screen: Name } & Values<Screens[Name]['parts']>;
 };
 export type Route = Routes[ScreenName];
+
+/** お金から開いて、一覧の横か上に出す画面。コードは、記録の画面とは別の塊にある */
+const MONEY_SCREENS = ['stale-assets', 'dividends', 'yields', 'high-dividends', 'plans'] as const;
+export type MoneyScreen = (typeof MONEY_SCREENS)[number];
+export const isMoneyRoute = (route: Route): route is Routes[MoneyScreen] =>
+  MONEY_SCREENS.some((name) => name === route.screen);
 
 /** 画面の道を作る */
 function pathTo<Name extends ScreenName>(screen: Name, values: Values<Screens[Name]['parts']>) {

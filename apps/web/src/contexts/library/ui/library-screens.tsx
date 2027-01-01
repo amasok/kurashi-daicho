@@ -31,6 +31,7 @@ import { KindChoice } from './kind-choice.tsx';
 import {
   DEADLINES_PATH,
   HAS_MODAL,
+  isMoneyRoute,
   LIST_PATH,
   MONEY_PATH,
   productPath,
@@ -43,7 +44,7 @@ import {
 import { BackBar, Heading } from './parts.tsx';
 import type { DetailScreen } from './record-screens.tsx';
 import { LateScreen } from './late-screen.tsx';
-import { LATE_DETAIL, LATE_MONEY, LATE_PAGE } from './late-screens.ts';
+import { LATE_DETAIL, LATE_MONEY, LATE_MONEY_DETAIL, LATE_PAGE } from './late-screens.ts';
 import { ScreenBoundary } from './screen-boundary.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
@@ -102,6 +103,7 @@ export function LibraryScreens({
 }) {
   const { state, navigation } = screen;
   const route: Route = routeOf(path) ?? { screen: topScreen(top) };
+  const isMoney = isMoneyRoute(route);
   const topName = topScreen(top);
   const wide = useMatch(WIDE);
   const narrow = useMatch(NARROW);
@@ -286,7 +288,7 @@ export function LibraryScreens({
   const holder = entry && vaultOf(state, entry);
   const viewOnly = holder?.canChange === false;
   const given: ComponentProps<typeof DetailScreen>['given'] = {
-    ...{ screen, entry, today, viewOnly, search: assetSearch },
+    ...{ screen, entry, today, viewOnly },
     carLog: { view: carLogView, onView: setCarLogView },
     product: {
       onGone: () => {
@@ -323,27 +325,37 @@ export function LibraryScreens({
       },
     },
   };
+  const detailHead = (
+    <BackBar
+      onBack={() => {
+        navigation.goBack(
+          selected !== null && path !== productPath(selected)
+            ? productPath(selected)
+            : path.startsWith(`${MONEY_PATH}/`)
+              ? MONEY_PATH
+              : top,
+        );
+      }}
+    />
+  );
+  // 塊ごとに key を替える。片方を読めなかったことを、もう片方に持ち越さない
   const detail =
     route.screen === 'deadlines' ||
     route.screen === 'list' ||
     route.screen === 'money' ||
-    isSheet ? null : (
+    isSheet ? null : isMoney ? (
       <LateScreen
+        key="money"
+        late={LATE_MONEY_DETAIL}
+        props={{ route, given: { screen, today, search: assetSearch } }}
+        head={detailHead}
+      />
+    ) : (
+      <LateScreen
+        key="record"
         late={LATE_DETAIL}
         props={{ path, route, given }}
-        head={
-          <BackBar
-            onBack={() => {
-              navigation.goBack(
-                selected !== null && path !== productPath(selected)
-                  ? productPath(selected)
-                  : path.startsWith(`${MONEY_PATH}/`)
-                    ? MONEY_PATH
-                    : top,
-              );
-            }}
-          />
-        }
+        head={detailHead}
       />
     );
 
