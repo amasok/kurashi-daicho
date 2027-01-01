@@ -51,6 +51,8 @@ const OTHERS: readonly (readonly [string, object, boolean])[] = [
   ['/money/yields', { screen: 'yields' }, false],
   ['/money/high-dividends', { screen: 'high-dividends' }, true],
   [navigation.PLANS_PATH, { screen: 'plans' }, false],
+  [navigation.monthPath(), { screen: 'month' }, false],
+  [navigation.monthPath('2027-02'), { screen: 'month', month: '2027-02' }, false],
   ['/settings/deleted', { screen: 'deleted' }, false],
   ['/settings/export', { screen: 'export' }, false],
   ['/unsent', { screen: 'unsent' }, false],

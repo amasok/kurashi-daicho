@@ -5,6 +5,7 @@ import { DividendPlanScreen, HighDividendScreen, YieldScreen } from './dividend-
 import { Drawn, type Drawings } from './drawings.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import type { MoneyScreen, Routes } from './navigation.ts';
+import { MonthScreen } from './month.tsx';
 import { PlanListScreen } from './plan-list.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
 
@@ -31,6 +32,9 @@ const SCREENS: Drawings<MoneyScreen, Given> = {
   ),
   plans: (_route, { screen, today, search }) => (
     <PlanListScreen {...screen} key="plans" today={today} search={search} />
+  ),
+  month: ({ month }, { screen, today, search }) => (
+    <MonthScreen {...screen} key="month" month={month} today={today} search={search} />
   ),
 };
 

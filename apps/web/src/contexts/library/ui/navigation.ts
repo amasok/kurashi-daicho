@@ -54,6 +54,7 @@ const SHORT_ID = '[0-9a-f-]{12,36}';
 /** 持ち分と値段。値段は日付で 1 つに決まる */
 const LOT_OR_DAY = '[0-9a-f-]{10,36}';
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`;
+const MONTH = String.raw`\d{4}-(?:0[1-9]|1[0-2])`;
 
 const text = (pattern: string): Part<string> => ({
   pattern,
@@ -116,6 +117,8 @@ const SCREENS = {
   'high-dividends': form('/money/high-dividends', {}),
   /** 積立と再投資の設定の一覧 */
   plans: view('/money/plans', {}),
+  /** 1 か月のまとめ。`month` がなければ、いまの月 */
+  month: view('/money/month/:month', { month: optional(MONTH) }),
   deleted: view('/settings/deleted', {}),
   export: view('/settings/export', {}),
   unsent: view('/unsent', {}),
@@ -191,7 +194,14 @@ export type Routes = {
 export type Route = Routes[ScreenName];
 
 /** お金から開いて、一覧の横か上に出す画面。コードは、記録の画面とは別の塊にある */
-const MONEY_SCREENS = ['stale-assets', 'dividends', 'yields', 'high-dividends', 'plans'] as const;
+const MONEY_SCREENS = [
+  'stale-assets',
+  'dividends',
+  'yields',
+  'high-dividends',
+  'plans',
+  'month',
+] as const;
 export type MoneyScreen = (typeof MONEY_SCREENS)[number];
 export const isMoneyRoute = (route: Route): route is Routes[MoneyScreen] =>
   MONEY_SCREENS.some((name) => name === route.screen);
@@ -243,6 +253,8 @@ export const DIVIDENDS_PATH = pathTo('dividends', {});
 export const YIELDS_PATH = pathTo('yields', {});
 export const HIGH_DIVIDENDS_PATH = pathTo('high-dividends', {});
 export const PLANS_PATH = pathTo('plans', {});
+/** @param month `2027-02` の形。なければ、いまの月 */
+export const monthPath = (month?: string): string => pathTo('month', { month });
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
 const TOP_SCREENS = {
   [DEADLINES_PATH]: 'deadlines',
