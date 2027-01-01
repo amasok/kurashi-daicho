@@ -25,7 +25,7 @@ import {
   UNEDITED,
 } from '../application/photo.ts';
 import { Jpeg } from './jpeg.tsx';
-import { PHOTO_PROBLEMS } from './messages.ts';
+import { PHOTO_PROBLEMS } from './photo-messages.ts';
 import { BackBar, Heading } from './parts.tsx';
 
 /** 画面に出すだけなので、小さく作る (長い辺の画素) */

@@ -7,6 +7,8 @@ import { DonePanel } from './care-form.tsx';
 import { BoughtButton, DoneButton } from './quick-buttons.tsx';
 import { Done, usePanel } from './sections.tsx';
 import { ProductImage } from './jpeg.tsx';
+import { LateScreen } from './late-screen.tsx';
+import { LATE_SHARE } from './late-screens.ts';
 import { calledName, dateText, daysLeftText, recountedText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BoughtPanel } from './purchase-form.tsx';
@@ -35,6 +37,7 @@ export function SoonFrame({
   const shown = rows.filter(
     (row, index) => isWhole || index < SHOWN_ROWS || open.includes(keyOf(row)),
   );
+  const [sharing, panel, setPanel] = usePanel<'share'>();
   const more = rows.length - shown.length;
   return (
     <>
@@ -85,6 +88,35 @@ export function SoonFrame({
             </button>
           )}
           <p className="aside">買った間隔や家にある量と、メンテの間隔からの目安です。</p>
+          {/* 読むだけなので、見るだけの人も、つながっていないときも使える */}
+          {rows.some(({ task }) => !task) && (
+            <div ref={sharing}>
+              <button
+                type="button"
+                data-panel="share"
+                className="button button-small soon-more"
+                aria-expanded={panel !== null}
+                onClick={() => {
+                  setPanel(panel ? null : 'share');
+                }}
+              >
+                買うものを送る
+              </button>
+              {panel && (
+                <LateScreen
+                  late={LATE_SHARE}
+                  props={{
+                    rows,
+                    onShared: () => {
+                      setPanel(null);
+                    },
+                  }}
+                  head={null}
+                  isPane
+                />
+              )}
+            </div>
+          )}
         </section>
       )}
     </>
