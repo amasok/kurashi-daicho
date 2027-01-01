@@ -109,7 +109,10 @@ export async function membersTold(
 ): Promise<readonly NotedMember[]> {
   const manager = chain.at(-1);
   const message = found.handoverMessages.find(({ term }) => term === manager?.term);
-  if (!message) throw new HouseholdError('owner-changed');
+  // 同じ代の、断られた前の伝言を出し直されても使わない
+  if (!message || message.keyVersion !== chain.at(-2)?.lastKeyVersion) {
+    throw new HouseholdError('owner-changed');
+  }
   const { members = [] } = await open(
     { ...reader, held: undefined },
     found,
