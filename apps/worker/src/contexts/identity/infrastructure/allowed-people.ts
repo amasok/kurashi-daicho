@@ -104,6 +104,16 @@ export function allowedPeople(
       return found?.operating === 1;
     },
 
+    async findOperator() {
+      const [found] = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(operating(await commandedRows()), isNull(accounts.disabledAt)))
+        .orderBy(accounts.createdAt, accounts.id)
+        .limit(1);
+      return found?.id;
+    },
+
     async list(now) {
       const [added, holders] = await db.batch([
         db.select().from(people).orderBy(people.addedAt, people.id),

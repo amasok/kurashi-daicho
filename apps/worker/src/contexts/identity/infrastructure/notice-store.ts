@@ -30,6 +30,14 @@ const tierOf = (kind: NoticeKind): Tier => {
   if (IMPORTANT_NOTICES.includes(kind)) return 'important';
   return LATER_NOTICES.includes(kind) ? 'later' : 'ordinary';
 };
+/** 宛先ごとの数え方。大事な知らせなどは種類ごとに、ほかはまとめて数える */
+const ownCountOf = (kind: NoticeKind): { readonly name: string; readonly limit: number } => {
+  const { ordinary, perImportantKind, later, codeFailures } = NOTICE_SENDS_PER_ADDRESS;
+  if (kind === 'code-failures') return { name: kind, limit: codeFailures };
+  const tier = tierOf(kind);
+  if (tier === 'ordinary') return { name: tier, limit: ordinary };
+  return { name: kind, limit: tier === 'important' ? perImportantKind : later };
+};
 
 export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
   const db = drizzle(d1);
@@ -60,8 +68,7 @@ export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
 
     reserveSend({ kind }, { emailHmac, resending }, now) {
       const { day, month } = countingPeriods(now);
-      const tier = tierOf(kind);
-      const { now: atOnce, resent, month: perMonth } = SHARES[tier];
+      const { now: atOnce, resent, month: perMonth } = SHARES[tierOf(kind)];
       const all = [
         {
           scope: SCOPE,
@@ -74,12 +81,8 @@ export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
           limit: share(limits.noticesPerMonth, perMonth),
         },
       ];
-      const { ordinary, perImportantKind, later } = NOTICE_SENDS_PER_ADDRESS;
-      const own = {
-        scope: `${SCOPE}:${tier === 'ordinary' ? tier : kind}:${emailHmac}`,
-        period: day,
-        limit: { important: perImportantKind, ordinary, later }[tier],
-      };
+      const { name, limit } = ownCountOf(kind);
+      const own = { scope: `${SCOPE}:${name}:${emailHmac}`, period: day, limit };
       return countSend(db, [...all, own], [...all, own]);
     },
 

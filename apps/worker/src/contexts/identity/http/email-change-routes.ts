@@ -15,7 +15,14 @@ import {
 } from '../application/email-change.ts';
 import { hasState } from '../application/session.ts';
 import { afterResponse } from './after-response.ts';
-import { fail, type IdentityEnv, refuseForToday, refuseSession, respondToChange } from './env.ts';
+import {
+  alarmAfterResponse,
+  fail,
+  type IdentityEnv,
+  refuseForToday,
+  refuseSession,
+  respondToChange,
+} from './env.ts';
 import { readJson } from './json.ts';
 
 /** `/api/identity/email-change` の下に置く */
@@ -41,7 +48,7 @@ export function emailChangeRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
-    const refusal = await checkEmailChange(identity, session, body);
+    const refusal = await checkEmailChange(identity, session, body, alarmAfterResponse(c));
     return refusal ? refuse(c, refusal) : c.body(null, 204);
   });
 
@@ -51,7 +58,7 @@ export function emailChangeRoutes() {
     if (!body || email === undefined) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
-    const changed = await changeEmail(identity, session, { ...body, email });
+    const changed = await changeEmail(identity, session, { ...body, email }, alarmAfterResponse(c));
     return typeof changed === 'string' ? refuse(c, changed) : respondToChange(c, changed);
   });
 

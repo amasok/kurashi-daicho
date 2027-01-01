@@ -58,8 +58,9 @@ export async function checkEmailChange(
   deps: CheckDependencies,
   session: OpenSession,
   input: EnteredCode,
+  alarm: () => void,
 ): Promise<EmailChangeRefusal | undefined> {
-  const checked = await check(deps, session, input);
+  const checked = await check(deps, session, input, alarm);
   return typeof checked === 'string' ? checked : undefined;
 }
 
@@ -68,8 +69,9 @@ export async function changeEmail(
   deps: CheckDependencies,
   session: OpenSession,
   input: EnteredCode & { email: EmailAddress; authKey: string },
+  alarm: () => void,
 ): Promise<Notice | EmailChangeRefusal> {
-  const checked = await check(deps, session, input);
+  const checked = await check(deps, session, input, alarm);
   if (typeof checked === 'string') return checked;
   const { hmac, allowedBy, attempt, current } = checked;
   if ((await deps.protector.lookupHmac(input.email)) !== hmac) return 'code-rejected';
@@ -92,6 +94,8 @@ async function check(
   deps: CheckDependencies,
   session: OpenSession,
   { requestId, code }: EnteredCode,
+  /** 間違いが、運営者に知らせる数に達したときに呼ぶ。ログインのコードと同じに数える */
+  alarm: () => void,
 ) {
   const { accountId } = session;
   const current = await deps.accounts.findEmail(accountId);
@@ -106,7 +110,8 @@ async function check(
     ),
     now,
   };
-  const hmac = await deps.emailCodes.checkCode(attempt);
+  const { emailHmac: hmac, alarming } = await deps.emailCodes.checkCode(attempt);
+  if (alarming) alarm();
   const allowedBy = hmac && (await deps.allowedPeople.find(hmac));
   if (hmac === undefined || !allowedBy) return 'code-rejected';
   if (await deps.accounts.isEmailTaken(hmac, now)) return 'taken';

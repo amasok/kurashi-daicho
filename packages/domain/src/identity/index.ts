@@ -1,5 +1,5 @@
 export { type EmailAddress, parseAllowlist, parseEmailAddress } from './email-address.ts';
-export { EMAIL_CODE, EMAIL_SENDS_PER_ADDRESS } from './email-code.ts';
+export { CODE_FAILURE_ALARM, EMAIL_CODE, EMAIL_SENDS_PER_ADDRESS } from './email-code.ts';
 export { type CountingPeriod, countingPeriods } from './counting-period.ts';
 export { MAX_PASSKEYS } from './passkey.ts';
 export { NOTICE_SENDS_PER_ADDRESS } from './notice.ts';
