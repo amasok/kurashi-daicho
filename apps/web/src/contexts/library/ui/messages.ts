@@ -84,6 +84,7 @@ import {
   warrantyName,
   warrantyOf,
   WRAPPER_NAMES,
+  type UndoProblem,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText } from '../application/asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from '../application/benefit-input.ts';
@@ -155,6 +156,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-history': `更新と金額の記録は、合わせて ${String(MAX_HISTORY)} までです。古いものを消してから、もう一度押してください。`,
   'dollar-loan':
     'ローンの計算は円だけなので、返済の金額はドルで入れられません。円で入れるか、「支払いを直す」でローンの欄を空にしてください。',
+  'not-undone': '前の内容には戻せませんでした。「編集」か、それぞれの欄で直してください。',
   'same-history': '直すと、同じ中身の記録が 2 つになります。要らないほうを、先に消してください。',
   'too-old': `買った記録は ${String(MAX_PURCHASES)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'too-old-stock': `家にある量は ${String(MAX_STOCKS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
@@ -239,6 +241,23 @@ export const overlapProblemText =
     problem === 'unreadable'
       ? 'この選び方では、開けない記録になるので、保存していません。前の画面に戻って、残すほうを選び直してください。'
       : problemTextFor(product)(problem);
+
+/** エージェントの変更を、前の内容に戻せないわけ */
+export const UNDO_PROBLEMS: Record<UndoProblem, string> = {
+  lost: '前の内容が残っていないので、戻せません。',
+  unknown: '前の内容が残っていないので、戻せません。',
+  unreadable: 'この版では読めないので、戻せません。',
+  manual: 'ここでは戻せません。「書類」で直してください。',
+  moved:
+    '持ち分・売買・分割・残高のどれかが、前の内容のときから変わっているかもしれません。戻すと数が合わなくなるので、戻せません。',
+  unit: 'いまの種類か通貨で入れた数や値段があるので、戻せません。',
+  linked: 'ほかの項目とつながっているので、これだけでは戻せません。',
+  short: '戻すと、持っている数より多く売ったことになるので、戻せません。',
+  invalid: '前の内容が、いまの入れ方の決まりに合わないので、戻せません。',
+  'too-large': '戻すと、1 つの記録に入る量を超えるので、戻せません。',
+  past: 'もう過ぎた日時なので、戻せません。',
+  rest: '1 度に戻せる数を超えています。ほかを戻してから、もう一度「元に戻す」を押してください。',
+};
 
 export const problemText = (problem: WriteProblem): string => PROBLEMS[problem];
 

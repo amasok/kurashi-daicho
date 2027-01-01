@@ -154,10 +154,10 @@ const other: Product = {
   lots: [{ id: samples.careIdOf(1), quantity: 3, cost: 100 }],
 };
 
-const operation = fc.tuple(fc.constantFrom(...Object.keys(OPERATIONS)), material);
+export const operation = fc.tuple(fc.constantFrom(...Object.keys(OPERATIONS)), material);
 
 /** 送る前と同じ形 (`fittedRecord`) にする */
-const operated = (
+export const operated = (
   product: Product,
   operations: readonly (readonly [string, Material])[],
   startedAt: number,
@@ -170,13 +170,16 @@ const operated = (
     }, product),
   );
 
+/** 操作を始める記録 */
+export const operable = fc.constantFrom(
+  ...[samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond, samples.cash],
+  other,
+);
+
 /** 同じ記録から、2 台で別々に操作したもの */
 export const operatedVersions = fc
   .tuple(
-    fc.constantFrom(
-      ...[samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond, samples.cash],
-      other,
-    ),
+    operable,
     fc.array(operation, { maxLength: 6 }),
     fc.array(operation, { maxLength: 3 }),
     fc.array(operation, { maxLength: 3 }),

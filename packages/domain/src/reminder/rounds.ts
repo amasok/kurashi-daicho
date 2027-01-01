@@ -228,3 +228,16 @@ export function completeSignal(
 /** 「やった」を押せるのは、日本の今日の回まで */
 export const isDoable = (through: number, now: number): boolean =>
   through < roundOn(addDays(dateInJapan(now), 1), '00:00');
+
+/**
+ * 前の予定に戻す。済んだかどうかは、いまの予定でしか持っていないので、過ぎた回はないものにする。2 台で戻しても
+ * 同じ値になるように、いまの時刻ではなく、いちばん新しい回の直後からにする
+ * @returns 読めなければ `invalid`、これから知らせる回がなければ `past`
+ */
+export function restoredSchedule(before: Schedule, now: number): Schedule | 'invalid' | 'past' {
+  const signal = readSignalSchedule(before);
+  if (!signal) return 'invalid';
+  if (nextRound(signal, now) === undefined) return 'past';
+  const latest = latestRound({ ...signal, from: 0 }, now);
+  return latest === undefined ? before : { ...before, from: Math.max(before.from, latest + 1) };
+}

@@ -98,6 +98,9 @@ import {
   replaceTrade,
   setDividends,
   setShownQuote,
+  sameContent,
+  type NewerProduct,
+  type UndoProblem,
   sortForeign,
   type ForeignType,
   splitLot,
@@ -222,16 +225,21 @@ export function createEntries({
   readonly shown?: (productId: string, product: Product) => Product;
 }) {
   /** 読めない形になるものは、送る前に断る。送ると、どの端末でも記録ごと開けなくなる */
+  const amended = (
+    productId: string,
+    product: Product,
+    decide: (product: Product) => Product | WriteProblem,
+  ): Product | WriteProblem => {
+    // 効力が出る日が来た株式分割は、見せているものと同じに、先に当てる
+    const due = writtenDueSplits(product, shownOf(productId, product), dateInJapan(now()));
+    const decided = decide(due);
+    if (typeof decided === 'string') return decided;
+    const problem = dollarProblem(decided, product);
+    if (problem) return problem === 'dollar-kind' ? 'invalid' : problem;
+    return parseProduct(JSON.stringify(decided)).status === 'editable' ? decided : 'invalid';
+  };
   const amend: typeof put = (productId, decide) =>
-    put(productId, (product) => {
-      // 効力が出る日が来た株式分割は、見せているものと同じに、先に当てる
-      const due = writtenDueSplits(product, shownOf(productId, product), dateInJapan(now()));
-      const decided = decide(due);
-      if (typeof decided === 'string') return decided;
-      const problem = dollarProblem(decided, product);
-      if (problem) return problem === 'dollar-kind' ? 'invalid' : problem;
-      return parseProduct(JSON.stringify(decided)).status === 'editable' ? decided : 'invalid';
-    });
+    put(productId, (product) => amended(productId, product, decide));
 
   /** 見せていたものから変わっていなければ変える */
   const change = (
@@ -318,6 +326,25 @@ export function createEntries({
     });
 
   return {
+    /**
+     * エージェントが変えたものを、前の内容に戻す。戻した後の内容を見せてから変わっていれば、見直してもらう
+     * @param seen 見せていた記録
+     * @param decide 戻した記録を作る。開いた画面だけが使うので、渡してもらう
+     */
+    undo: (
+      productId: string,
+      seen: Product | NewerProduct,
+      decide: (product: Product, shown: Product, now: number) => Product | UndoProblem,
+    ): Result =>
+      put(productId, (product) => {
+        if (!sameContent(shownOf(productId, product), seen as Product)) return 'changed';
+        return amended(productId, product, (due) => {
+          const found = decide(due, shownOf(productId, due), now());
+          if (typeof found !== 'string') return found;
+          return found === 'too-large' ? found : 'not-undone';
+        });
+      }),
+
     addDeadline: (productId: string, deadline: Deadline): Result =>
       amend(productId, (product) =>
         isTaken(product, 'deadline', deadline.id)

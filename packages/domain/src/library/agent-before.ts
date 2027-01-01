@@ -16,6 +16,7 @@ import {
   balanceKey,
   SINGLE_FIELDS,
 } from './items.ts';
+import { type Confirmed, createBasis } from './holding-basis.ts';
 import { jsonBytes } from './json-bytes.ts';
 
 import { isLinkUrl } from './link-url.ts';
@@ -50,6 +51,11 @@ interface BeforeItem {
   readonly value?: unknown;
   /** 額と数の単位。いまの銘柄と違えば、いまの単位では読まない */
   readonly unit?: string;
+  /**
+   * 持ち分・売買・分割・配当の予定だけ。人が最後に確かめた持ち分と売買の印 (`holding-basis.ts`)。戻すときに違えば、
+   * その後に人が直しているので、機械的には戻さない
+   */
+  readonly basis?: string;
   /** 大きいので残せなかった */
   readonly lost?: true;
 }
@@ -108,8 +114,9 @@ const IN_UNITS: readonly (ListItem | undefined)[] = [
   ...(['lot', 'trade', 'stockSplit'] as const),
   ...(['dividend', 'dividendLog', 'benefit'] as const),
 ];
-const hasUnit = (key: string): boolean => isRoutineKey(key) || IN_UNITS.includes(listOfKey(key));
-const unitOf = (asset: Asset | undefined): string | undefined =>
+export const hasUnit = (key: string): boolean =>
+  isRoutineKey(key) || IN_UNITS.includes(listOfKey(key));
+export const unitOf = (asset: Asset | undefined): string | undefined =>
   asset && [asset.type, asset.currency ?? '', String(asset.per ?? '')].join(' ').trimEnd();
 
 /** その項目の値として読めるか。ほかの人が細工した記録を、そのまま画面に出さないため */
@@ -140,16 +147,57 @@ function isItemValue(key: string, value: unknown): boolean {
   );
 }
 
-/** 書き換える前の値。この版が知らない項目なら undefined */
-function itemBefore(product: Product, key: string): BeforeItem | undefined {
+/** 人が最後に確かめた中身。まだ確かめていない項目は、前の内容を返す */
+const confirmedOf = (product: Pick<Product, 'agent'>): Confirmed => {
+  const found = rawBefore(product.agent);
+  const waiting = new Set(keysToCheck(product));
+  const items = new Map(found?.items.map((item) => [item.key, item]));
+  return {
+    keys: [...waiting],
+    isWaiting: (key) => waiting.has(key),
+    before: (key) => {
+      const item = items.get(key);
+      const isKnown =
+        item && !item.lost && (item.value === undefined || isItemValue(key, item.value));
+      return isKnown ? { known: true, value: item.value } : { known: false };
+    },
+  };
+};
+
+/** 前の内容を残した後に、人が持ち分・売買・分割を直していないか。印のない前の版の内容は、分からないので違うとみなす */
+export function keepsBasis(product: Product): (key: string) => boolean {
+  const items = new Map(rawBefore(product.agent)?.items.map((item) => [item.key, item]));
+  const basisOf = createBasis(product, confirmedOf(product));
+  return (key) => {
+    const item = items.get(key);
+    const basis = basisOf(key, item?.value ?? itemValue(product, key).value);
+    return basis === undefined || basis === item?.basis;
+  };
+}
+
+type BasisOf = ReturnType<typeof createBasis>;
+const basisIn = (product: Product): BasisOf => createBasis(product, confirmedOf(product));
+
+/**
+ * 書き換える前の値。この版が知らない項目なら undefined
+ * @param after 書いた後の記録。足した売買が、どの持ち分のものかを見る
+ */
+function itemBefore(
+  product: Product,
+  key: string,
+  basisOf: BasisOf,
+  after: Pick<Product, 'trades'> = {},
+): BeforeItem | undefined {
   const { known, value } = itemValue(product, key);
   if (!known) return undefined;
-  if (value === undefined) return { key };
+  const basis = basisOf(key, value ?? after.trades?.find(({ id }) => itemKey('trade', id) === key));
+  const withBasis = basis === undefined ? {} : { basis };
+  if (value === undefined) return { key, ...withBasis };
   // 番号はどこにも写さない。写真の絵は、これだけで上限を超える
   if (key === 'vehicleNumbers' || key === 'picture') return { key, lost: true };
   if (!isWithin(value, MAX_VALUE_DEPTH) || !isItemValue(key, value)) return { key, lost: true };
   const unit = hasUnit(key) ? unitOf(product.asset) : undefined;
-  return { key, value, ...(unit !== undefined && { unit }) };
+  return { key, value, ...(unit !== undefined && { unit }), ...withBasis };
 }
 
 /**
@@ -157,16 +205,23 @@ function itemBefore(product: Product, key: string): BeforeItem | undefined {
  * 間の値は残さない
  * @param before 書く前の記録
  * @param mark 書いた後の印
+ * @param after 書いた後の記録
  * @param written 「資産の更新」で書いた後の銘柄のこと。会社のことと配当性向は確かめてもらわないので、変わったことにしない
  */
-export function withBefore(before: Product, mark: AgentMark, written?: Asset): AgentMark {
+export function withBefore(
+  before: Product,
+  mark: AgentMark,
+  after: Pick<Product, 'trades'> = before,
+  written?: Asset,
+): AgentMark {
   const found = rawBefore(before.agent);
   const waiting = keysToCheck(before);
   const isAdded = found?.added || (before.agent?.action === 'added' && waiting.length > 0);
+  const basisOf = basisIn(before);
   const items = keysToCheck({ agent: mark }).flatMap((key) => {
     const item = waiting.includes(key)
       ? found?.items.find((each) => each.key === key)
-      : itemBefore(before, key);
+      : itemBefore(before, key, basisOf, after);
     if (!item) return [];
     return [key === 'asset' && written && item.value ? withRoutineOf(item, written) : item];
   });
@@ -282,6 +337,7 @@ export function withMergedBefore(
   const sides = [theirs, mine].map((product) => ({
     ...{ product, keys: keysToCheck(product), before: rawBefore(product.agent) },
     at: product.agent?.at ?? -1,
+    basisOf: () => basisIn(product),
   }));
   const old = base && {
     ...{ keys: keysToCheck(base), before: rawBefore(base.agent) },
@@ -298,7 +354,8 @@ export function withMergedBefore(
     const marked = sides.filter(({ keys }) => keys.includes(key));
     const other = sides.find(({ keys }) => !keys.includes(key));
     if (other && marked.length > 0 && old?.keys.includes(key)) {
-      return itemBefore(other.product, key) ?? [];
+      const from = marked[0]?.product;
+      return itemBefore(other.product, key, other.basisOf(), from) ?? [];
     }
     // 両方に印があれば、元から変えた側。両方が変えていれば、後で書いたほう
     const changed = marked.filter((side) => !isEqual(find(side, key), find(old, key)));
@@ -313,6 +370,32 @@ export function withMergedBefore(
   const isLost = waiting.some(({ before }) => before?.lost);
   return withItems(mark, items, isAdded, isLost);
 }
+
+/**
+ * 人が銘柄の一部だけを決めた。銘柄のほかの項目は見ていないので、印は残し、前の内容のほうにも同じことをする。
+ * しないと、前の内容に戻したときに、人が決めたことまで消える
+ * @param change 人が決めたこと。前の銘柄に当てはまらなければ、そのまま返す
+ */
+export function withAssetConfirmed(product: Product, change: (asset: Asset) => Asset): Product {
+  const { agent, asset } = product;
+  const found = rawBefore(agent);
+  if (!agent || !found) return product;
+  const old = found.items.find(({ key }) => key === 'asset');
+  const before =
+    old?.value !== undefined && isItemValue('asset', old.value) ? (old.value as Asset) : undefined;
+  const written = old ? before : asset;
+  const [from, to] = [unitOf(written), unitOf(written && change(written))];
+  const items = found.items.map((item) => ({
+    ...item,
+    ...(item === old && before && { value: change(before) }),
+    ...(item.unit !== undefined && item.unit === from && to !== undefined && { unit: to }),
+  }));
+  return { ...product, agent: { ...agent, before: { ...(agent.before as Fields), items } } };
+}
+
+/** 前の内容の大きさ。エージェントが書いたものは、合わせて `MAX_BEFORE_BYTES` までに収まっている */
+export const isSmallBefore = (value: unknown): boolean =>
+  isWithin(value, MAX_VALUE_DEPTH) && jsonBytes(value) <= MAX_BEFORE_BYTES;
 
 /** この版が読める項目か。知らない名前を、消したものや、題のないものとして見せないため */
 const isReadableKey = (product: AnyProduct, key: string): boolean =>

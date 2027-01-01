@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  changesToCheck,
   type EmptyRound,
   emptyRounds,
   MANUAL_ITEM,
@@ -9,6 +10,8 @@ import {
   balanceKey,
   itemsToCheck,
   uncheckedItems,
+  undoGroups,
+  kindOf,
 } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
@@ -19,11 +22,13 @@ import {
   agentName,
   dateText,
   dateTimeText,
+  nounOf,
   problemTextFor,
   uncheckedText,
 } from './messages.ts';
 import { ManualSource } from './manual.tsx';
 import { ProblemText, useAction } from './parts.tsx';
+import { UndoButton } from './undo.tsx';
 
 /** エージェントが入れて、まだ人が確かめていない内容。直すなら、編集の画面で保存する */
 export function AgentNote({
@@ -36,7 +41,7 @@ export function AgentNote({
   library: Library;
   entry: ProductEntry;
   disabled: boolean;
-  onDone: () => void;
+  onDone: (text: string) => void;
   /** もう一度入れることにした日の、値段の画面を開く */
   onAsk?: (on: CalendarDate) => void;
 }) {
@@ -44,6 +49,14 @@ export function AgentNote({
   const { product } = entry;
   const { agent } = product;
   if (!agent || !isUnchecked(entry)) return null;
+  const groups = undoGroups(product);
+  const isTodo = kindOf(product) === 'todo';
+  const undo = {
+    ...{ library, entry, disabled: disabled || busy },
+    onUndone: () => {
+      onDone('元に戻しました。');
+    },
+  };
   return (
     <section className="note stack" aria-label="エージェントが入れた内容">
       <p>
@@ -54,9 +67,13 @@ export function AgentNote({
       {agent.action === 'added' ? (
         <p>入れた項目：{uncheckedText(product)}</p>
       ) : (
-        <ChangedItems product={product} />
+        <ChangedItems product={product} undo={undo} />
       )}
-      <p>違う所があれば、「編集」か、それぞれの欄で直してください。</p>
+      <p>
+        違う所があれば、「編集」か、それぞれの欄で直してください。
+        {changesToCheck(product).isNew &&
+          `要らなければ、下の「この${isTodo ? 'リマインダー' : nounOf(product)}を消す」で消せます。`}
+      </p>
       <AskedDays product={product} />
       {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       {emptyRounds(product).map((round) => {
@@ -101,13 +118,14 @@ export function AgentNote({
           if (disabled) return;
           run(async () => {
             const found = await library.confirm(entry);
-            if (!found) onDone();
+            if (!found) onDone('確かめました。');
             return found;
           });
         }}
       >
         合っています
       </button>
+      {groups.some(({ problem }) => !problem) && <UndoButton {...undo} label="元に戻す" />}
     </section>
   );
 }

@@ -8,6 +8,15 @@ export {
 } from './assumed-rates.ts';
 export { changesToCheck, type ItemChange, itemsToCheck, withoutBefore } from './agent-before.ts';
 export {
+  keysOfGroups,
+  undoGroups,
+  type UndoGroup,
+  undoPlan,
+  type UndoPlan,
+  type UndoProblem,
+  undone,
+} from './agent-undo.ts';
+export {
   addedByAgent,
   deletedByAgent,
   deleterOf,

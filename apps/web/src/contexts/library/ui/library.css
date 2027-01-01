@@ -1583,6 +1583,10 @@
   gap: 8px;
 }
 
+.changes-after dl > div {
+  grid-template-columns: 4.5em minmax(0, 1fr);
+}
+
 .changes dt {
   color: var(--quiet);
 }

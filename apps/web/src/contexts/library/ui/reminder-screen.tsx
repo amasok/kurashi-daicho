@@ -52,7 +52,7 @@ export function ReminderScreen({
   const now = useNow();
   const reminders = useReminders();
   const { enabled, done, unsent, refused, drifts } = reminders.state;
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState('');
   const { id, product, locked, waiting } = entry;
   const { note, schedule } = product;
   const vault = vaultOf(state, entry);
@@ -92,7 +92,7 @@ export function ReminderScreen({
             {vault && <VaultFacts entry={entry} vault={vault} />}
           </div>
         </div>
-        <div role="status">{checked && <p className="note">確かめました。</p>}</div>
+        <div role="status">{checked && <p className="note">{checked}</p>}</div>
         {viewOnly && <p className="note">{viewOnlyText(vault)}</p>}
         {locked && <p className="note">{LOCKED[locked]}</p>}
         {!enabled && (
@@ -114,14 +114,7 @@ export function ReminderScreen({
           }}
         />
         {!viewOnly && !waitsForChoice(entry) && (
-          <AgentNote
-            library={library}
-            entry={entry}
-            disabled={!canEdit}
-            onDone={() => {
-              setChecked(true);
-            }}
-          />
+          <AgentNote library={library} entry={entry} disabled={!canEdit} onDone={setChecked} />
         )}
         {refused.has(key) && (
           <Refused
