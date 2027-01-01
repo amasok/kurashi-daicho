@@ -101,3 +101,17 @@ describe('ほかの種類の記録', () => {
     },
   );
 });
+
+describe('読めない前の内容', () => {
+  it('違う型の前の内容は、いまの値を消さず、残せなかったと出す', () => {
+    const from: Product = { ...stock, note: '人のメモ' };
+    const edited = write(from, { ...from, note: '係のメモ' });
+    const crafted = {
+      ...edited,
+      agent: { ...edited.agent, before: { at: AT, items: [{ key: 'note', value: { a: 1 } }] } },
+    } as unknown as Product;
+    const { plan, back } = all(crafted);
+    expect(plan.left.map(({ problem }) => problem)).toEqual(['lost']);
+    expect(back.note).toBe('係のメモ');
+  });
+});
