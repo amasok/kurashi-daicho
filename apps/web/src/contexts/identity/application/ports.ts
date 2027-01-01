@@ -515,6 +515,25 @@ export type HouseholdChange =
       readonly member: string;
       readonly request: string;
     }
+  /** あとを頼む人を選ぶ。取り消すなら `member` は null */
+  | {
+      readonly kind: 'choose-successor';
+      readonly household: string;
+      readonly member: string | null;
+    }
+  /** オーナーの引き継ぎを申し出る。まだ何も替わらない */
+  | { readonly kind: 'offer-takeover'; readonly household: string }
+  /** オーナーを引き継ぐ。`request` と `people` は、画面で見た申し出の ID と、鍵を配る相手 */
+  | {
+      readonly kind: 'complete-takeover';
+      readonly household: string;
+      readonly request: string;
+      readonly people: readonly {
+        readonly accountId: string;
+        readonly isListed: boolean;
+        readonly name: string | null;
+      }[];
+    }
   /** この端末で、共有の保管庫の鍵を開く */
   | { readonly kind: 'open' };
 

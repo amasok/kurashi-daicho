@@ -1,6 +1,5 @@
 import {
   type HouseholdRole,
-  looksLikeWord,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
   MAX_JOINED_HOUSEHOLDS,
@@ -9,8 +8,6 @@ import {
 import type { Connection } from '../../identity/index.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type {
-  Departure,
-  Gone,
   Household,
   HouseholdState,
   KeyState,
@@ -18,6 +15,17 @@ import type {
   Member,
   Notice,
 } from '../application/state.ts';
+import { CONFIRMED_NAME, isRenamed, namesText, PERSONAL_NAME, UNKNOWN_NAME } from './names.ts';
+
+export {
+  CONFIRMED_NAME,
+  leftText,
+  namesText,
+  PERSONAL_NAME,
+  sharedVaultName,
+  UNKNOWN_NAME,
+  vaultTitle,
+} from './names.ts';
 
 /** 失敗の文。招待の秘密や名前は入れない */
 export const PROBLEMS: Record<HouseholdErrorCode, string> = {
@@ -133,23 +141,9 @@ export const UNCONFIRMED = {
   no: 'オーナーが確かめていません',
   unknown: '確かめた人かどうかは、鍵を開くと分かります',
 };
-export const UNKNOWN_NAME = '名前を開けない人';
 export const UNKNOWN_VAULT = '名前を開けない保管庫';
-/** 自分だけの保管庫の名前 */
-export const PERSONAL_NAME = '自分';
-
-/** 「キャンプの保管庫」。名前を開けなければ「共有の保管庫」 */
-export function vaultTitle({ name }: Pick<Household, 'name'>): string {
-  if (name === null) return '共有の保管庫';
-  return name.endsWith('保管庫') ? name : `${sharedVaultName(name)}の保管庫`;
-}
-
 /** 自分だけの保管庫の題 */
 export const PERSONAL_TITLE = `${PERSONAL_NAME}の保管庫`;
-
-/** 共有の保管庫も「自分」と名付けられるので、自分だけの保管庫と見分けられるようにする */
-export const sharedVaultName = (name: string): string =>
-  looksLikeWord(name, PERSONAL_NAME) ? `${PERSONAL_NAME}（共有）` : name;
 
 /** 設定の一覧で、名前の下に出す文 */
 export function vaultText({ keys, role, members, invites, needsNewKey }: Household): string {
@@ -177,30 +171,6 @@ export const personText = (
   people.some((other) => other.accountId !== accountId && other.name === name)
     ? `${name}（${dateText(confirmedAt)}に確かめました）`
     : name;
-
-/** 「あおいさんとはるかさん」 */
-export const namesText = (names: readonly (string | null)[]): string =>
-  names.map((name) => (name === null ? UNKNOWN_NAME : `${name}さん`)).join('と');
-
-const CONFIRMED_NAME = '確かめたときの名前';
-
-/** 「そらさん（確かめたときの名前：うみ）が抜けました。」。印だけが付いていて、だれかが分からなければ空 */
-export const leftText = ({ left }: Pick<Household, 'left'>): string => {
-  const names = left.map((gone) => {
-    if (!isRenamed(gone)) return namesText([gone.name]);
-    const { name, confirmedName } = gone;
-    return name === null
-      ? namesText([confirmedName])
-      : `${namesText([name])}（${CONFIRMED_NAME}：${confirmedName}）`;
-  });
-  return names.length > 0 ? `${names.join('と')}が抜けました。` : '';
-};
-
-/** 確かめたときと、いまの名前が違う */
-const isRenamed = (
-  member: Pick<Gone, 'name' | 'confirmedName'>,
-): member is { name: string | null; confirmedName: string } =>
-  member.confirmedName !== null && member.confirmedName !== member.name;
 
 /** いまの名前か、確かめたときの名前が同じ人がいると、だれのことか分からない */
 export const isNameShared = (
@@ -274,20 +244,6 @@ export function noticeText(notice: Notice): string {
       const what = agent?.record == null ? '記録' : `「${agent.record}」`;
       return `${who}の${by}が、${what}を${AGENT_WRITES[kind]}`;
     }
-  }
-}
-
-/** もう入っていない保管庫について、いちばん先に伝えること */
-export function departedText({ name, reason }: Departure): string {
-  const title = vaultTitle({ name });
-  switch (reason) {
-    case 'left':
-      return `${title}から抜けました。中のものは、この端末からも消しました。`;
-    case 'disbanded':
-    case 'account-deleted':
-      return `${title}はなくなりました。中のものは、この端末からも消しました。`;
-    default:
-      return `${title}から外れました。中のものは、この端末からも消しました。`;
   }
 }
 

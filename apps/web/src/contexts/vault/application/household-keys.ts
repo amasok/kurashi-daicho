@@ -200,6 +200,17 @@ function withoutLaterRosters(seen: HouseholdKeys['seen'], term: number): Househo
   return Object.fromEntries(Object.entries(seen).filter(([item]) => !isLater(item)));
 }
 
+/** 名簿が、(代, 版) の順で、見たことのあるものより前か */
+export const isOlderRoster = (
+  seen: HouseholdKeys['seen'] = {},
+  { term, version }: { readonly term: number; readonly version: number },
+): boolean =>
+  Object.entries(seen).some(([item, last]) => {
+    if (!item.startsWith(ROSTER_SEEN)) return false;
+    const seenTerm = Number(item.slice(ROSTER_SEEN.length));
+    return seenTerm > term || (seenTerm === term && last > version);
+  });
+
 /** 項目ごとに、大きいほうの版 */
 export function newerSeen(
   before: HouseholdKeys['seen'],

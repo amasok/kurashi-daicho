@@ -91,6 +91,9 @@ const SENDING_PATHS = {
   'allow-agents': vaultPath,
   'take-over': vaultPath,
   'hand-over': vaultPath,
+  'choose-successor': vaultPath,
+  'offer-takeover': vaultPath,
+  'complete-takeover': vaultPath,
   disband: vaultPath,
 };
 const NAVIGATION = { Link, goTo, goBack, slideTo, Sheet, SwipeDone, Cheer, cheer, Tick };

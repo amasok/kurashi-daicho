@@ -3,45 +3,8 @@ import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { Handover, Household, Member } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
 import { HANDOVER_PROBLEMS, namesText, timeText, vaultTitle } from './messages.ts';
+import { OwnerDuties } from './owner-duties.tsx';
 import { BackBar, ConfirmButton, ConfirmedName, Heading, ProblemText } from './parts.tsx';
-
-/** 保管庫の画面に出す、譲る頼みの知らせ */
-export function HandoverNote({
-  household: { handover, members, role },
-  onOpen,
-}: {
-  household: Household;
-  /** 頼まれた人を渡す */
-  onOpen: (accountId: string) => void;
-}) {
-  if (!handover) return null;
-  const { accountId, name, isAccepted } = handover;
-  const isOwner = role === 'manager';
-  const owner = members.find((member) => member.role === 'manager');
-  const text = isOwner
-    ? isAccepted
-      ? `${namesText([name])}が引き受けました。まだ替わっていません。`
-      : `${namesText([name])}に、オーナーを譲り受けてほしいと頼んでいます。`
-    : isAccepted
-      ? `オーナーを引き受けました。${namesText([owner?.name ?? null])}がもう一度確かめると替わります。`
-      : `${namesText([owner?.name ?? null])}が、オーナーを譲り受けてほしいと頼んでいます。`;
-  // こちらの番なら目立たせる
-  const isWaiting = isOwner === isAccepted;
-  return (
-    <section className={isWaiting ? 'caution' : 'note stack'}>
-      <p>{text}</p>
-      <button
-        type="button"
-        className="button"
-        onClick={() => {
-          onOpen(accountId);
-        }}
-      >
-        {isWaiting ? (isOwner ? 'オーナーを替える' : '頼みを見る') : 'いまの様子を見る'}
-      </button>
-    </section>
-  );
-}
 
 /** オーナーが、譲る相手に頼み、引き受けてもらったら替える */
 export function HandOverScreen({
@@ -166,19 +129,7 @@ export function TakeOverScreen({
           {vaultTitle(household)}の{who}が、オーナーを譲り受けてほしいと頼んでいます。
           {owner && <ConfirmedName member={owner} members={household.members} />}
         </p>
-        <h2 className="subheading">オーナーになると</h2>
-        <ul className="points">
-          <li>人を招く・外す、できることを変える、保管庫をなくすことができます</li>
-          <li>抜けた人が入れたものは、あなたの容量に数えます</li>
-          <li>抜けるときは、先にだれかに譲ります</li>
-          {household.agentAccess && (
-            <li>
-              エージェントには、
-              {household.agentPeople ? '種類「人」も含めて' : '種類「人」を除いて'}
-              使わせています。あなたのエージェントも使えるようになります。設定は、あとから変えられます
-            </li>
-          )}
-        </ul>
+        <OwnerDuties household={household} />
         <p className="aside">期限：{timeText(handover.expiresAt)}</p>
         <div role="status">
           {handover.isAccepted && (
@@ -247,33 +198,5 @@ function EndHandover({
         return problem;
       }}
     />
-  );
-}
-
-/** サーバーを前の時点に戻したので、前のオーナーに戻っている。本人に確かめてもらう */
-export function ReturnedOwner({
-  households,
-  blocked,
-  household: { id, returned },
-}: ScreenProps & { household: Household }) {
-  if (!returned) return null;
-  // 名札より、確かめたときの名前のほうが確か。この人に、会うか電話で確かめてもらう
-  const name = returned.confirmedName ?? returned.name;
-  const who = name === null ? '前のオーナー' : namesText([name]);
-  return (
-    <section className="caution stack">
-      <p>
-        データを前に戻したため、オーナーが{who}
-        に戻りました。本人に、会うか電話で確かめてから続けてください。この人がもう保管庫を抜けているなら、押さないでください。
-      </p>
-      <ConfirmButton
-        label="確かめたので、続ける"
-        name={`${who}に確かめたので、続ける`}
-        question={`${who}本人に、会うか電話で確かめましたか。確かめずに続けると、にせの鍵を受け取るおそれがあります。`}
-        confirm="続ける"
-        disabled={blocked !== null}
-        action={() => households.trustReturned(id, returned.accountId)}
-      />
-    </section>
   );
 }

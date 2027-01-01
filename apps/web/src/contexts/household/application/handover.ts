@@ -2,7 +2,7 @@ import { handoverKeyFor, sealHandover } from '@torisetsu/crypto';
 import type { ContactBook } from './contacts.ts';
 import { nextVersion, type OpenedKeys, type OwnKeys } from './keys.ts';
 import { openName, unkeyedEvent } from './names.ts';
-import { settledMembers } from './noted.ts';
+import { settledMembers, withConfirmedNames } from './noted.ts';
 import { type Handover, HouseholdError, type StoredHousehold, UnverifiedMembers } from './ports.ts';
 
 /**
@@ -40,10 +40,7 @@ export async function newHandover(
   // 自分の名札は、鍵を持つ人ならだれでも作れるので、自分の名前は入れない
   const everyone = [
     { account: accountId, publicKey: exchange.publicKey },
-    ...known.map((one) => {
-      const confirmed = book?.list.find(({ account }) => account === one.account);
-      return confirmed ? { ...one, name: confirmed.name } : one;
-    }),
+    ...withConfirmedNames(known, notes, book),
   ];
   const term = nextVersion(found, found.term);
   const name = await openName(keys.vault, 'household-member', member, tag.name);

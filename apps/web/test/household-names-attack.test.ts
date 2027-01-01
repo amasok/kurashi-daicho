@@ -359,7 +359,9 @@ describe('戻った控えと、譲ったときの版', () => {
     server.tamper = (it) => ({
       ...it,
       ...{ managerId: umi.accountId, term: 2 },
-      handoverMessages: [{ term: 2, managerId: aoi.accountId, keyVersion: 500, content }],
+      handoverMessages: [
+        { term: 2, managerId: aoi.accountId, keyVersion: 500, content, takeover: null },
+      ],
     });
     await sora.refresh();
     expect(sora.household.keys).toBe('owner-changed');

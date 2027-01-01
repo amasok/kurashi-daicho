@@ -374,7 +374,9 @@ describe('前のオーナーが、サーバーと組む', () => {
     server.tamper = (it) => ({
       ...it,
       ...{ managerId: aoi.accountId, term: 3 },
-      handoverMessages: [{ term: 3, managerId: aoi.accountId, keyVersion: 1, content }],
+      handoverMessages: [
+        { term: 3, managerId: aoi.accountId, keyVersion: 1, content, takeover: null },
+      ],
     });
   }
 
@@ -452,7 +454,7 @@ describe('前のオーナーが、サーバーと組む', () => {
     server.tamper = (it) => ({
       ...it,
       ...{ notes, needsCheck, versionFloor: 9000, managerId: manager.account, term: 4 },
-      handoverMessages: [{ term: 4, managerId, keyVersion: 1, content }],
+      handoverMessages: [{ term: 4, managerId, keyVersion: 1, content, takeover: null }],
     });
   }
 

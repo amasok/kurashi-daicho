@@ -68,7 +68,9 @@ type Message = StoredHousehold['handoverMessages'][number];
 const messagesOf = (home: Home, to: Tab): Message[] =>
   home.handoverMessages
     .filter(({ accountId }) => accountId === to.accountId)
-    .map(({ term, managerId, keyVersion, content }) => ({ term, managerId, keyVersion, content }));
+    .map(({ term, managerId, keyVersion, content, takeover }) => ({
+      ...{ term, managerId, keyVersion, content, takeover },
+    }));
 
 /** 何も進んでいないことを見る。前のオーナーと版 1 の鍵のまま */
 function expectUnmoved(tab: Tab, id: string, owner: Tab) {

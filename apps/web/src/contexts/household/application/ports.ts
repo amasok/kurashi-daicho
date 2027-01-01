@@ -95,15 +95,17 @@ export interface Versioned {
 
 /** 作り直した名簿 */
 export interface NewRoster extends Versioned {
-  /** 自分のほかの全員の印 */
+  /** 自分のほかの全員の印。あとを頼む人を選んでいる間は、自分の分も */
   readonly seals: readonly { readonly accountId: string; readonly seal: Bytes }[];
+  /** 名簿に書いた、あとを頼む人。渡さなければ、サーバーは選んだことを消す */
+  readonly successor?: string;
 }
 
 export interface StoredRoster extends Versioned {
   /** 作ったオーナーの代 */
   readonly term: number;
   readonly keyVersion: number;
-  /** 自分への印。オーナーには null */
+  /** 自分への印。オーナーの分は、あとを頼む人を選んでいる間だけある */
   readonly seal: Bytes | null;
 }
 
@@ -186,10 +188,22 @@ export interface StoredHousehold {
     /** 引き受けた日時 */
     readonly acceptedAt: number | null;
   } | null;
+  /** サーバーの言う、あとを頼む人。名簿を開いた中身と同じときだけ使う */
+  readonly successor: string | null;
+  /** オーナーの引き継ぎの申し出。申し出ていなければ null */
+  readonly takeover: StoredTakeover | null;
   /** 新しいオーナーを伝える、自分への伝言 */
   readonly handoverMessages: readonly HandoverMessage[];
   readonly agentAccess: boolean;
   readonly agentPeople: boolean;
+}
+
+export interface StoredTakeover {
+  /** 取りやめになったら null */
+  readonly id: string | null;
+  readonly requestedAt: number;
+  /** 替えられる日時。オーナーに知らせを送れるまで null */
+  readonly readyAt: number | null;
 }
 
 export interface HandoverMessage {
@@ -197,9 +211,14 @@ export interface HandoverMessage {
   readonly term: number;
   /** サーバーの言う、伝えた人。本当にその人が書いたかは、開いて確かめる */
   readonly managerId: string;
-  /** 譲ったときの、鍵の版 */
+  /** 譲ったか、引き継いだときの、鍵の版 */
   readonly keyVersion: number;
   readonly content: Bytes;
+  /** 引き継いだときだけ。前のオーナーの名簿と、そのときの鍵の、自分の包み。譲ったときは null */
+  readonly takeover: {
+    readonly roster: StoredRoster & { readonly seal: Bytes };
+    readonly keyWrap: StoredHousehold['keyWrap'];
+  } | null;
 }
 
 export interface StoredDirectInvite {
@@ -375,6 +394,20 @@ export interface Handover {
   readonly event: NewEvent;
 }
 
+/** あとを頼む人を選ぶか、取り消す */
+export interface Choice {
+  readonly keyVersion: number;
+  /** 取り消すなら null。名簿にも同じ人を書く */
+  readonly accountId: string | null;
+  readonly roster: NewRoster;
+}
+
+/** あとを頼まれた人が、オーナーになる */
+export interface Takeover extends Omit<Handover, 'accountId'> {
+  /** 申し出の ID */
+  readonly id: string;
+}
+
 /** サーバーにある、いまの様子 */
 export interface Listed {
   readonly enabled: boolean;
@@ -443,6 +476,10 @@ export interface HouseholdApi {
   cancelHandover(vaultId: string, id: string): Promise<void>;
   acceptHandover(vaultId: string, id: string, authKey: AuthKey): Promise<void>;
   completeHandover(vaultId: string, handover: Handover, authKey: AuthKey): Promise<void>;
+  chooseSuccessor(vaultId: string, choice: Choice, authKey: AuthKey): Promise<void>;
+  /** オーナーの引き継ぎを申し出る。まだ何も替わらない */
+  requestTakeover(vaultId: string, id: string, event: KeyedEvent, authKey: AuthKey): Promise<void>;
+  completeTakeover(vaultId: string, takeover: Takeover, authKey: AuthKey): Promise<void>;
 }
 
 export interface HouseholdPorts {

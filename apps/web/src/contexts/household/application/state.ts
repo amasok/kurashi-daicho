@@ -120,6 +120,40 @@ export interface Handover {
   readonly isAccepted: boolean;
 }
 
+/** オーナーが選んだ、あとを頼む人。名前は名札ではなく、オーナーが名簿に書いた、確かめたときのもの */
+export interface Successor {
+  readonly accountId: string;
+  /** 出せる文字がなければ null */
+  readonly name: string | null;
+  readonly isSelf: boolean;
+  /** この人がオーナーになるときに、鍵を配る相手。自分も入る */
+  readonly people: readonly {
+    readonly accountId: string;
+    /** オーナーの名簿にいる。いない人がいれば、替えられない */
+    readonly isListed: boolean;
+    /** オーナーが確かめたときの名前。なければ null */
+    readonly name: string | null;
+  }[];
+}
+
+/** オーナーの引き継ぎの申し出 */
+export interface Offer {
+  /** 取りやめになったら null */
+  readonly id: string | null;
+  /**
+   * - `notifying`: オーナーに知らせを送っている
+   * - `waiting`: `at` から替えられる
+   * - `ready`: `at` まで替えられる
+   * - `cancelled`: オーナーが開いた。`at` から、もう一度申し出られる。null なら、もう申し出られる
+   * - `unsent`: 知らせを送れずに終わった
+   * - `expired`: 替えないまま終わった
+   */
+  readonly step: 'notifying' | 'waiting' | 'ready' | 'cancelled' | 'unsent' | 'expired';
+  readonly at: number | null;
+  /** 申し出てから、まだ保管庫の画面を見ていない */
+  readonly isNew: boolean;
+}
+
 /** 1 つの共有の保管庫 */
 export interface Household {
   readonly id: string;
@@ -141,6 +175,12 @@ export interface Household {
   readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
   /** 譲る頼み。オーナーと、頼まれた人にだけ見える */
   readonly handover: Handover | null;
+  /** あとを頼む人。選んでいないか、確かめられなければ null */
+  readonly successor: Successor | null;
+  /** `successor` の申し出。なければ null */
+  readonly offer: Offer | null;
+  /** 自分のすぐ後に、オーナーを引き継いだ人の名前。譲ったのではなく、引き継がれたときだけ */
+  readonly takenOverBy: string | null;
   /** `owner-returned` のときの、オーナーに戻った人 */
   readonly returned: Gone | null;
   /** サーバーの様子が戻っている。確かめ直しが済むまで、記録を受け取りも送りもしない */
@@ -216,7 +256,10 @@ export type JobKind =
   | 'allow-agents'
   | 'disband'
   | 'take-over'
-  | 'hand-over';
+  | 'hand-over'
+  | 'choose-successor'
+  | 'offer-takeover'
+  | 'complete-takeover';
 
 /** 送った要求の行き先 */
 export interface Sending {
@@ -257,7 +300,7 @@ export interface HouseholdState {
     /** `raise` は、下げたときも同じ */
     readonly kind: Exclude<JobKind, 'invite'>;
     readonly household: string;
-    /** 外した人か、名前で招いた人か、新しいオーナーの名前。開けなければ null */
+    /** 外した人か、名前で招いた人か、新しいオーナーか、あとを頼む人の名前。開けなければ null */
     readonly people: readonly (string | null)[];
   } | null;
   /** 残すと決めたが、新しい鍵を渡してよいかを確かめられない人 */
