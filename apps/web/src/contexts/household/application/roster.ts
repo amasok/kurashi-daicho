@@ -39,6 +39,7 @@ export async function newRoster(
     { vault: id, keyVersion, term, version },
     [{ account: accountId, publicKey: exchange.publicKey }, ...others],
     successor,
+    true,
   );
   return {
     version,

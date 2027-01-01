@@ -301,6 +301,20 @@ describe('替わる', () => {
     expect(sora.households.state().problem).toBeNull();
   });
 
+  it('控えを書けないまま、先にあとを頼む人を選んでも、管理を続けられる', async () => {
+    const { server, aoi, sora, umi, home } = await family();
+    await choose(aoi, sora);
+    await waitForTakeover(server, home, sora);
+    server.fail('rewrap');
+    await complete(sora);
+    server.fail('rewrap');
+    await choose(sora, umi);
+    expect(home.members[1]).toMatchObject({ notes: { term: 1 } });
+    await rotate(sora, [umi], [aoi]);
+    expect(sora.households.state().problem).toBeNull();
+    expect(home).toMatchObject({ keyVersion: 2, successor: umi.accountId });
+  });
+
   it('画面で見せた人と違うか、名簿にいない人がいれば、替えない', async () => {
     const { server, aoi, sora, umi, home } = await family();
     await choose(aoi, sora);

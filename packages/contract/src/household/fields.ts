@@ -58,14 +58,11 @@ export const newRosterSchema = z
   .strictObject({
     version: versionSchema,
     content: rosterContentSchema,
-    /** オーナーのほかの全員の印。あとを頼む人を選んでいる間は、オーナーの分も */
+    /** 全員の印。1 つ前の画面は、オーナーの分を、あとを頼む人を選んでいる間だけ送る */
     seals: z
       .array(z.strictObject({ accountId: idSchema, seal: wrappedKeySchema }))
       .max(MAX_HOUSEHOLD_MEMBERS),
     /** 名簿に書いた、あとを頼む人。なければ、選んだことが消える。1 つ前の画面は送らない */
     successor: idSchema.optional(),
   })
-  .refine(({ seals }) => new Set(seals.map(({ accountId }) => accountId)).size === seals.length)
-  .refine(
-    ({ seals, successor }) => successor !== undefined || seals.length < MAX_HOUSEHOLD_MEMBERS,
-  );
+  .refine(({ seals }) => new Set(seals.map(({ accountId }) => accountId)).size === seals.length);

@@ -47,9 +47,9 @@ describe('保管庫を作る', () => {
     expect(accepted({ name: bytes(40, 2) })).toBe(false);
   });
 
-  it('名簿の印は、オーナーのほかの全員まで。同じ人には 1 つ', () => {
-    expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS - 1)) })).toBe(true);
-    expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS)) })).toBe(false);
+  it('名簿の印は、オーナーも入れた全員まで。同じ人には 1 つ', () => {
+    expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS)) })).toBe(true);
+    expect(accepted({ roster: rosterOf(ids(MAX_HOUSEHOLD_MEMBERS + 1)) })).toBe(false);
     expect(accepted({ roster: rosterOf([ID, ID]) })).toBe(false);
     // まだ 1 人なので、あとを頼む人は選べない
     expect(accepted({ roster: { ...rosterOf([ID]), successor: ID } })).toBe(false);
@@ -162,7 +162,7 @@ describe('あとを頼む人を選ぶ', () => {
     expect(accepts(chooseSuccessorRequestSchema, without(choice, 'accountId'))).toBe(false);
   });
 
-  it('オーナーの分の印を足せるのは、選んでいる間だけ', () => {
+  it('オーナーの分の印は、選んでいても、取り消すときも足せる', () => {
     const everyone = ids(MAX_HOUSEHOLD_MEMBERS);
     const [accountId = ''] = everyone;
     const named = (people: readonly string[]) => ({
@@ -170,7 +170,7 @@ describe('あとを頼む人を選ぶ', () => {
       roster: { ...rosterOf(people), successor: accountId },
     });
     expect(accepted(named(everyone))).toBe(true);
-    expect(accepted({ accountId: null, roster: rosterOf(everyone) })).toBe(false);
+    expect(accepted({ accountId: null, roster: rosterOf(everyone) })).toBe(true);
     expect(accepted(named(ids(MAX_HOUSEHOLD_MEMBERS + 1)))).toBe(false);
   });
 });

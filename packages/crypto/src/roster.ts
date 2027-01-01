@@ -41,7 +41,7 @@ export interface RosterContext {
 
 export interface SealedRoster {
   readonly roster: Bytes;
-  /** オーナーのほかの全員の印。あとを頼む人を選んでいる間は、オーナーの分も。包みと同じ 61 バイト */
+  /** オーナーのほかの全員の印。頼めば、オーナーの分も。包みと同じ 61 バイト */
   readonly seals: readonly { readonly account: string; readonly seal: Bytes }[];
 }
 
@@ -63,12 +63,13 @@ const MAX_ROSTER_BYTES = 2048;
 const SHORT_NAME_LENGTH = 16;
 
 /**
- * 名簿と、オーナーのほかの全員の印を作る。
- * オーナーの分は、自分の控えから作り直せるので、ふだんは付けない。
+ * 名簿と、オーナーのほかの全員の印を作る
  * @param recordKey 共有の VK の記録の鍵
  * @param members オーナーも、名前で招いている人も入れた全員。公開鍵は控えからだけ取る
  * @param successor あとを頼む人。はじめて選ぶときは控えから、書き写すときは `openRoster` が返したものから取る。
  * サーバーの言う ID から作らない。別の人に印を付けさせられる
+ * @param sealsManager オーナーの分の印も付けるか。付けないと、あとを頼む人を取り消したことに、オーナーの別の端末が
+ * 気づけず、前に選んだ人の、古い名簿での引き継ぎを受け入れてしまう
  */
 export async function sealRoster(
   recordKey: RecordKey,
@@ -76,6 +77,7 @@ export async function sealRoster(
   context: RosterContext,
   members: readonly NotedMember[],
   successor?: Successor,
+  sealsManager = successor !== undefined,
 ): Promise<SealedRoster> {
   requireDistinct(members);
   requireListed(members, { account: manager.account, publicKey: manager.keyPair.publicKey });
@@ -89,7 +91,7 @@ export async function sealRoster(
   };
   const { members: listed } = toRoster(content);
   const digest = await sha256(content);
-  const recipients = successor
+  const recipients = sealsManager
     ? listed
     : listed.filter(({ account }) => account !== manager.account);
   const seals = await Promise.all(

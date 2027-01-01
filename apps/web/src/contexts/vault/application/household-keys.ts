@@ -193,7 +193,10 @@ function withOwners(keys: HouseholdKeys, { manager, former, ownerFloor }: Owners
 }
 
 /** 前のオーナーに戻ったら、その後の代の名簿を見たことは忘れる。覚えていると、戻った人の名簿を断り続ける */
-function withoutLaterRosters(seen: HouseholdKeys['seen'], term: number): HouseholdKeys['seen'] {
+export function withoutLaterRosters(
+  seen: HouseholdKeys['seen'],
+  term: number,
+): HouseholdKeys['seen'] {
   const isLater = (item: string) =>
     item.startsWith(ROSTER_SEEN) && Number(item.slice(ROSTER_SEEN.length)) > term;
   if (!seen || !Object.keys(seen).some(isLater)) return seen;

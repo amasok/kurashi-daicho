@@ -114,6 +114,28 @@ describe('画面の出し分け', () => {
     await sora.refresh();
   });
 
+  it.each([
+    ['cancelled', NOW, 'オーナーが開いたので、取りやめになりました。'],
+    ['unsent', null, 'オーナーに知らせを送れませんでした。'],
+    ['expired', null, '期限が切れました。'],
+  ] as const)('終わった申し出 (%s) を、保管庫の画面でも伝える', async (step, at, text) => {
+    const { sora } = await chosen();
+    const offer = { id: null, step, at, isNew: false };
+    expect(section({ ...sora.household, offer })).toContain(text);
+  });
+
+  it('機能が切の間は、帯を出さず、いまは進められないと伝える', async () => {
+    const { server, home, sora } = await chosen();
+    await waitForTakeover(server, home, sora);
+    server.enabled = false;
+    await sora.refresh();
+    const state = sora.households.state();
+    expect(render(HouseholdBar, { state, hidden: false, action: () => null })).not.toContain(
+      'オーナーになれます',
+    );
+    expect(section(sora.household, false)).toContain('いまは、引き継ぎを進められません。');
+  });
+
   it('名簿にいない人がいれば、オーナーになるボタンは押せない', async () => {
     const { server, sora, home } = await chosen();
     await waitForTakeover(server, home, sora);

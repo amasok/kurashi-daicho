@@ -49,6 +49,7 @@ export function HouseholdBar({
   action: (path: string, text: string) => ReactNode;
 }) {
   const households = typeof list === 'object' ? list.households : [];
+  const isEnabled = typeof list === 'object' && list.enabled;
   const locked = households.find(({ keys }) => keys === 'locked');
   const checked = households.find(({ keys }) => keys === 'check');
   const waiting = households.find(({ keys }) => keys === 'checking');
@@ -59,10 +60,10 @@ export function HouseholdBar({
   const handed = households.find(
     ({ keys, role, handover }) => keys === 'open' && handover?.isAccepted === (role === 'manager'),
   );
-  // 替えられるのは 30 日の間だけ
+  // 替えられるのは 30 日の間だけ。機能を止めている間は、開いても何もできない
   const ready = households.find(
     ({ keys, successor, offer }) =>
-      keys === 'open' && successor?.isSelf === true && offer?.step === 'ready',
+      isEnabled && keys === 'open' && successor?.isSelf === true && offer?.step === 'ready',
   );
   // 開いただけで取りやめになったことを、オーナーに 1 度は伝える
   const cancelled = households.find(

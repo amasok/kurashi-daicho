@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { HouseholdErrorCode } from '../application/ports.ts';
-import type { Household, Member, Offer, Successor } from '../application/state.ts';
+import type { Household, Member, Successor } from '../application/state.ts';
 import { canUseAgents } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   CONFIRMED_NAME,
   dateText,
   isNameShared,
+  offerText,
   PROBLEMS,
   ROLE_NAMES,
   UNKNOWN_NAME,
@@ -25,7 +26,8 @@ const CHOICE_PROBLEMS: Record<HouseholdErrorCode, string> = {
 
 const TAKEOVER_PROBLEMS: Record<HouseholdErrorCode, string> = {
   ...PROBLEMS,
-  'not-found': 'この申し出は、もう使えません。オーナーが開いたか、期限が切れました。',
+  'not-found':
+    'いまは、オーナーになれません。オーナーが開いて取りやめになったか、期限が切れたか、まだその日になっていません。',
   'not-allowed': 'いまは、あなたがあとを頼む人に選ばれていません。',
   'member-unverified': 'オーナーの名簿にいない人がいるので、オーナーになれません。',
 };
@@ -115,11 +117,11 @@ export function SuccessorScreen({
   );
 }
 
-/** 選べない理由。名札は、メンバーとサーバーが組めば偽れるので、確かめたときの名前がない人は選ばせない */
+/** 選べない理由。ほかの端末で認めた人は、鍵を開けば分かるので、選んでもらってから確かめる。名札は、メンバーとサーバーが組めば偽れるので、確かめたときの名前がない人は選ばせない */
 const refusalOf = ({ role, confirmed, confirmedName }: Member): string | null =>
   role !== 'edit'
     ? '「見るだけ」の人は選べません'
-    : confirmedName === null || confirmed !== 'yes'
+    : confirmed === 'no' || (confirmed === 'yes' && confirmedName === null)
       ? `${CONFIRMED_NAME}が控えにないので、選べません`
       : null;
 
@@ -136,7 +138,7 @@ function Candidate({
   checked: boolean;
   onChoose: () => void;
 }) {
-  const { name, confirmedName, role, joinedAt } = member;
+  const { name, confirmed, confirmedName, role, joinedAt } = member;
   const refusal = refusalOf(member);
   return (
     <label>
@@ -157,6 +159,9 @@ function Candidate({
           <small>
             {CONFIRMED_NAME}：{confirmedName}
           </small>
+        )}
+        {refusal === null && confirmed === 'unknown' && confirmedName === null && (
+          <small>{CONFIRMED_NAME}は、鍵を開くと分かります</small>
         )}
         {refusal !== null && <small className="problem">{refusal}</small>}
       </span>
@@ -206,7 +211,7 @@ export function TakeoverScreen({
             <ul className="points">
               <li>招待は作り直しになります</li>
               {showsAgents && !household.agentAccess && <li>エージェントには、使わせていません</li>}
-              {!hasOwner && household.agentAccess && (
+              {(!hasOwner || household.managerDetachedBy !== null) && household.agentAccess && (
                 <li>オーナーがいなくて止まっていたエージェントは、また動きます</li>
               )}
               {!hasOwner && <li>替わった後に、続けて鍵を入れ替えてください</li>}
@@ -262,26 +267,6 @@ export function TakeoverScreen({
       </main>
     </>
   );
-}
-
-function offerText({ step, at }: Offer): string {
-  const date = at === null ? '' : dateText(at);
-  switch (step) {
-    case 'notifying':
-      return 'オーナーに、知らせのメールを送っています。送れてから 30 日たつと、オーナーになれます。';
-    case 'waiting':
-      return `${date}から、オーナーになれます。`;
-    case 'ready':
-      return `オーナーになれます。${date}を過ぎると、もう一度、申し出るところからになります。`;
-    case 'cancelled':
-      return at === null
-        ? 'オーナーが開いたので、取りやめになりました。もう一度申し出られます。'
-        : `オーナーが開いたので、取りやめになりました。${date}から、もう一度申し出られます。`;
-    case 'unsent':
-      return 'オーナーに知らせを送れませんでした。もう一度申し出てください。';
-    case 'expired':
-      return '期限が切れました。もう一度申し出てください。';
-  }
 }
 
 /** 鍵を配る相手。名札と、オーナーが名簿に書いた名前を並べ、サーバーが人を混ぜても、人が気づけるようにする */

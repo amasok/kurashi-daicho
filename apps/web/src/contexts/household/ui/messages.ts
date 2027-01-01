@@ -14,6 +14,7 @@ import type {
   KnownPerson,
   Member,
   Notice,
+  Offer,
 } from '../application/state.ts';
 import { CONFIRMED_NAME, isRenamed, namesText, PERSONAL_NAME, UNKNOWN_NAME } from './names.ts';
 
@@ -295,4 +296,25 @@ export function timeText(time: number): string {
   const date = new Date(time);
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${dateText(time)} ${String(date.getHours())}:${minutes}`;
+}
+
+/** 選ばれた人に出す、引き継ぎの申し出の様子 */
+export function offerText({ step, at }: Offer): string {
+  const date = at === null ? '' : dateText(at);
+  switch (step) {
+    case 'notifying':
+      return 'オーナーに、知らせのメールを送っています。送れてから 30 日たつと、オーナーになれます。';
+    case 'waiting':
+      return `${date}から、オーナーになれます。`;
+    case 'ready':
+      return `オーナーになれます。${date}を過ぎると、もう一度、申し出るところからになります。`;
+    case 'cancelled':
+      return at === null
+        ? 'オーナーが開いたので、取りやめになりました。もう一度申し出られます。'
+        : `オーナーが開いたので、取りやめになりました。${date}から、もう一度申し出られます。`;
+    case 'unsent':
+      return 'オーナーに知らせを送れませんでした。もう一度申し出てください。';
+    case 'expired':
+      return '期限が切れました。もう一度申し出てください。';
+  }
 }

@@ -105,7 +105,7 @@ export interface StoredRoster extends Versioned {
   /** 作ったオーナーの代 */
   readonly term: number;
   readonly keyVersion: number;
-  /** 自分への印。オーナーの分は、あとを頼む人を選んでいる間だけある */
+  /** 自分への印。オーナーの分は、1 つ前の画面が書いた名簿にはないことがある */
   readonly seal: Bytes | null;
 }
 

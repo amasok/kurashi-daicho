@@ -343,3 +343,82 @@ describe('サーバーの嘘', () => {
     expect((await umi.notices())?.[0]).toMatchObject({ kind: 'taken-over', name: 'そら' });
   });
 });
+
+describe('オーナーの 2 つの端末', () => {
+  /** 端末を足すと、前のログインは切れるので、使うたびに入り直す */
+  async function two(tab: Tab) {
+    const { server } = tab.browser;
+    const before = server.session;
+    const second = await tab.another();
+    const after = server.session;
+    return {
+      second,
+      useFirst: () => (server.session = before),
+      useSecond: () => (server.session = after),
+    };
+  }
+
+  it('片方で取り消すと、もう片方も、前に選んだ人の引き継ぎを断る', async () => {
+    const made = await family();
+    const { server, aoi, sora, home } = made;
+    await choose(aoi, sora);
+    const { second, useFirst, useSecond } = await two(aoi);
+    expect(second.household.successor?.name).toBe('そら');
+    const old = structuredClone(home);
+    useFirst();
+    await choose(aoi, null);
+    useSecond();
+    await second.refresh();
+    Object.assign(home, old);
+    await takeOver(server, home, sora);
+    await second.refresh();
+    expectUnmoved(second, made);
+  });
+
+  it('D1 を戻した後に引き継がれても、譲ったのを見た古い端末が続けられる', async () => {
+    const { server, aoi, sora, umi, id, home } = await family();
+    const before = structuredClone(home);
+    await choose(aoi, sora);
+    await takeOver(server, home, sora);
+    await aoi.refresh();
+    expect(aoi.keysOf(id)?.seen).toHaveProperty('roster:2');
+    server.restore(home, before, 2);
+    const { second, useFirst } = await two(aoi);
+    await rotate(second, [sora, umi]);
+    await choose(second, umi);
+    await umi.refresh();
+    if (umi.household.keys === 'owner-returned') {
+      expect(await umi.households.trustReturned(id, aoi.accountId)).toBeNull();
+    }
+    await takeOver(server, home, umi);
+    useFirst();
+    await aoi.refresh();
+    await aoi.change({ kind: 'open' });
+    expect(aoi.household.keys).toBe('open');
+    expect(aoi.keysOf(id)?.manager.account).toBe(umi.accountId);
+  });
+
+  it.each([
+    ['かい', null],
+    ['そら', 'household-changed'],
+  ])('もう片方で認めた人の名札が%sなら、鍵を開いて比べる', async (label, problem) => {
+    const { server, aoi } = await family();
+    const { second, useFirst, useSecond } = await two(aoi);
+    useFirst();
+    const kai = await Tab.signUp(server, 'kai@example.com');
+    await admit(aoi, kai, 'かい');
+    await kai.households.rename(aoi.household.id, 'household-member', label);
+    useSecond();
+    await second.refresh();
+    const shown = () =>
+      second.household.members.find(({ accountId }) => accountId === kai.accountId);
+    expect(shown()).toMatchObject({ confirmed: 'unknown', confirmedName: null });
+    const household = second.household.id;
+    await second.change({ kind: 'choose-successor', household, member: kai.accountId });
+    expect(second.households.state().problem).toBe(problem);
+    expect(server.sent('chooseSuccessor')).toHaveLength(problem ? 0 : 1);
+    expect(shown()).toMatchObject({ confirmed: 'yes', confirmedName: 'かい' });
+    await second.change({ kind: 'choose-successor', household, member: kai.accountId });
+    expect(second.household.successor?.name).toBe('かい');
+  });
+});

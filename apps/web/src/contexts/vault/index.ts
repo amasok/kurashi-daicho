@@ -3,6 +3,7 @@ export {
   holdsVersion,
   type HouseholdKeys,
   isOlderRoster,
+  withoutLaterRosters,
   joinedVaults,
   mergeKeys,
   newerSeen,

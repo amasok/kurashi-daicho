@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Household, HouseholdState } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { dateText, namesText } from './messages.ts';
+import { dateText, namesText, offerText } from './messages.ts';
 import { ConfirmButton } from './parts.tsx';
 
 /** 保管庫の画面に出す、譲る頼みの知らせ */
@@ -137,6 +137,7 @@ export function SuccessorSection({
     return (
       <Section isUrgent>
         <p>オーナーになれます。{date}までに、オーナーになるかどうかを決めてください。</p>
+        {!enabled && <p>いまは、引き継ぎを進められません。</p>}
         {enabled && (
           <button type="button" className="button" onClick={onTakeOver}>
             オーナーになる
@@ -148,6 +149,7 @@ export function SuccessorSection({
   const isWaiting = offer?.step === 'notifying' || offer?.step === 'waiting';
   return (
     <Section>
+      {offer && !isWaiting && <p className="note">{offerText(offer)}</p>}
       <p>
         {offer?.step === 'notifying'
           ? '引き継ぎを申し出ました。オーナーに、知らせのメールを送っています。'

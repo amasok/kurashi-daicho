@@ -10,7 +10,7 @@ import {
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
 import { shownHouseholdName } from '@torisetsu/domain/household';
-import { type HouseholdKeys, isOlderRoster } from '../../vault/index.ts';
+import { type HouseholdKeys, isOlderRoster, withoutLaterRosters } from '../../vault/index.ts';
 import { isSameKey } from './noted.ts';
 import { HouseholdError, type HandoverMessage, type StoredHousehold } from './ports.ts';
 
@@ -97,7 +97,11 @@ export async function followHandovers(
   }
 }
 
-/** 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵と、前のオーナーが確かめたときの名前 */
+/**
+ * 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵と、前のオーナーが確かめたときの名前。
+ * もう受け入れた伝言を開き直すので、見たことのある名簿とは比べない。控えを書けないうちに、自分の代の名簿を
+ * 書いていることがある
+ */
 export async function membersTold(
   reader: Reader,
   found: Told,
@@ -106,7 +110,12 @@ export async function membersTold(
   const manager = chain.at(-1);
   const message = found.handoverMessages.find(({ term }) => term === manager?.term);
   if (!message) throw new HouseholdError('owner-changed');
-  const { members = [] } = await open(reader, found, chain.slice(0, -1), message);
+  const { members = [] } = await open(
+    { ...reader, held: undefined },
+    found,
+    chain.slice(0, -1),
+    message,
+  );
   return members.filter(({ account }) => account !== reader.accountId).map(withShownName);
 }
 
@@ -169,7 +178,13 @@ export function withReturned(
   const earlier = chainOf(before).filter((owner) => owner.term < term);
   const kept = { ...before };
   delete kept.former;
-  return { ...kept, ...toOwners([...earlier, { account, publicKey, term }], versionFloor) };
+  // 取り除いた代の名簿と比べると、この後の引き継ぎを受け取れない
+  const seen = withoutLaterRosters(before.seen, term);
+  return {
+    ...kept,
+    ...(seen && { seen }),
+    ...toOwners([...earlier, { account, publicKey, term }], versionFloor),
+  };
 }
 
 const nextMessage = (
