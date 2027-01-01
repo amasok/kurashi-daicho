@@ -46,8 +46,11 @@ export const REHEARSED_SESSION = {
   notice: undefined,
 } as const;
 
-/** 1 回で読む数 (AGENT_PAGE) より多い。繰り返すほど、JavaScript のエンジンが速い形に直す */
-const REHEARSED_PRODUCTS = 100;
+/**
+ * 繰り返すと、JavaScript のエンジンが速い形に直す。多くしても、起動が延びるだけで、1 回目の要求は軽くならない。
+ * 1 つまで減らすと、1 回目が重くなる (docs/architecture.md の「起動の CPU 時間」)
+ */
+const REHEARSED_PRODUCTS = 30;
 
 /**
  * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すのと直すのは、乱数を使う所で終わる
