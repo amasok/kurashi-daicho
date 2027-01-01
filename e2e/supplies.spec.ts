@@ -321,7 +321,7 @@ const boughtTwice = (name: string, lastDaysAgo: number, part: Partial<Product> =
 test('買うものの名前だけを、選んで「共有」に渡す。取りやめ・失敗・共有のないブラウザ', async ({
   page,
 }) => {
-  const { recoveryKey } = await signUp(page, 'e2e-502@example.com');
+  const { recoveryKey } = await signUp(page, 'e2e-508@example.com');
   const errors = watchErrors(page);
   // 共有の画面は OS のものなので、受け取った値と、返す結果だけを替える
   await page.addInitScript(() => {
