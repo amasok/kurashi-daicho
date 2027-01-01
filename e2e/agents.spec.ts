@@ -55,12 +55,14 @@ test('つないで文字列をコピーし、見て、やめる。どの画面�
   await press(page, 'エージェントをつなぐ');
   await expect(page.getByLabel('閲覧')).toBeChecked();
   await expect(page.getByLabel('閲覧')).toBeDisabled();
+  await expect(page.getByLabel('追加')).not.toBeChecked();
   await expect(page.getByLabel('削除')).not.toBeChecked();
   await press(page, '接続用の文字列を作る');
   await expect(page.getByText('どのエージェントかが分かる名前を')).toBeVisible();
   await fits(page);
   const long = 'とても長い名前のお手伝いさん'.repeat(3).slice(0, 40);
   await page.getByLabel('名前').fill(long);
+  await page.getByLabel('追加').check();
   await page.getByLabel('削除').check();
   await press(page, '接続用の文字列を作る');
   await expect(heading(page, '先に、鍵を開いてください')).toBeVisible();
