@@ -1,8 +1,11 @@
 // 「買うものを送る」の文の組み立て (docs/supplies.md)。中身は架空のもの
 import type { CalendarDate, Product } from '@torisetsu/domain/library';
+import { createElement, type FunctionComponent } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { listSoon } from '../src/contexts/library/application/lists.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
+import { SoonFrame } from '../src/contexts/library/ui/soon.tsx';
 import { namesToBuy, shareText } from '../src/contexts/library/ui/share-supplies.tsx';
 
 const day = (text: string) => text as CalendarDate;
@@ -80,7 +83,58 @@ describe('買うものを送る文', () => {
     ).toBe('洗剤\nせっけん');
   });
 
+  it('見えない文字を文に残さず、付いていても同じ呼び名とみなす', () => {
+    const hidden = '\u200b\u2060\ufeff\u{e0041}';
+    expect(
+      textOf(
+        supply('せっけん', '2026-11-28'),
+        supply('別のせっけん', '2026-11-29', { nickname: `せっ${hidden}けん` }),
+      ),
+    ).toBe('せっけん');
+  });
+
+  it.each(['\u200b', '\u202e', '\u200d'])(
+    '呼び名が見えない文字だけなら、製品の名前で送る (%j)',
+    (nickname) => {
+      expect(textOf(supply('せっけん', '2026-11-28', { nickname }))).toBe('せっけん');
+    },
+  );
+
   it('メンテだけなら、送るものはない', () => {
     expect(textOf(car)).toBe('');
+  });
+});
+
+/** 枠を、渡した権限で描く */
+function frame(product: Product, { canChange = true, writable = true } = {}): string {
+  const rows = listSoon([entry(product)], TODAY);
+  const plain = ({ children }: { children?: unknown }) => children;
+  return renderToStaticMarkup(
+    createElement(SoonFrame as unknown as FunctionComponent<{ pane: object }>, {
+      ...{ rows, today: TODAY },
+      pane: {
+        ...{ library: {}, writable, selected: null, delivery: {}, vaultNameOf: () => undefined },
+        state: { vaults: [{ id: '架空の保管庫', canChange }] },
+        navigation: { Link: plain, SwipeDone: plain },
+      },
+    }),
+  );
+}
+
+describe('「買うものを送る」を出すとき', () => {
+  const soap = supply('せっけん', '2026-11-28');
+  const SEND = /<button[^>]*>買うものを送る</;
+
+  it('見るだけの人にも、書けない状態でも、使える形で出す', () => {
+    const viewer = frame(soap, { canChange: false });
+    expect(viewer).not.toContain('買った</button>');
+    const stuck = frame(soap, { writable: false });
+    expect(stuck).toMatch(/aria-disabled="true"[^>]*>買った</);
+    for (const html of [viewer, stuck]) expect(SEND.exec(html)?.[0]).not.toContain('disabled');
+  });
+
+  it('メンテだけなら出さない', () => {
+    expect(frame(car)).toContain('洗車');
+    expect(frame(car)).not.toMatch(SEND);
   });
 });
