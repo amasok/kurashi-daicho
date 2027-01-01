@@ -51,9 +51,27 @@ describe('デプロイの設定', () => {
       env?: Record<string, { vars?: Record<string, string>; secrets?: { required?: string[] } }>;
     };
     for (const { vars = {}, secrets } of Object.values(env)) {
-      expect(secrets?.required).toContain('RESEND_API_KEY');
       expect(Object.keys(vars).filter((name) => secrets?.required?.includes(name))).toEqual([]);
     }
+  });
+
+  // 送り方を変えるときは、ここの値も変える (docs/self-host.md)
+  it.each([
+    ['development', 'resend'],
+    ['production', 'resend'],
+  ])('%s のメールは %s で送り、その送り方に要るものだけを置く', (environment, provider) => {
+    const { env = {} } = parseJsonc(jsonc) as {
+      env?: Record<
+        string,
+        { vars: Record<string, string>; secrets: { required: string[] }; send_email?: unknown }
+      >;
+    };
+    const { vars = {}, secrets, send_email: binding } = env[environment] ?? {};
+    expect(vars.EMAIL_PROVIDER).toBe(provider);
+    expect(secrets?.required).toContain('EMAIL_SENDER');
+    const resend = provider === 'resend';
+    expect(secrets?.required.includes('RESEND_API_KEY')).toBe(resend);
+    expect(binding).toEqual(resend ? undefined : [{ name: 'EMAIL' }]);
   });
 
   it('送信数の上限は、2 つの環境を足しても Resend の無料の枠 (1 日 100、1 か月 3,000) の半分に収まる', () => {
@@ -227,7 +245,8 @@ describe('デプロイの設定', () => {
       ];
       expect(Object.keys(top).filter((key) => ![...known, ...shared].includes(key))).toEqual([]);
       for (const [, value] of environments) {
-        const allowed = [...known, 'routes', 'secrets'];
+        // send_email は、上の「メールは」で確かめる
+        const allowed = [...known, 'routes', 'secrets', 'send_email'];
         expect(Object.keys(value).filter((key) => !allowed.includes(key))).toEqual([]);
       }
     });

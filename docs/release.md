@@ -148,6 +148,7 @@ Cloudflare:
 | `RESEND_API_KEY` | Resend の API キー | Resend の画面で、送信だけの権限で作る |
 | `VAPID_PRIVATE_KEY` | 通知の送り主を示す秘密鍵。`REMINDER_ENABLED` が切の間は、なくてもよい | 下の「通知の鍵」 |
 
+- メールの送り方は、`wrangler.jsonc` の `EMAIL_PROVIDER` で選ぶ (`resend` か `cloudflare`。なければ `resend`)。公開中の 2 つの環境は Resend。`cloudflare` では `RESEND_API_KEY` が要らず、binding が要る ([self-host.md](self-host.md))
 - 鍵は、それぞれ別に作る。同じ値を使い回していると API が動かない
 - `EMAIL_ENCRYPTION_KEYS` を替えるときは、`2:<新しい鍵>,1:<前の鍵>` のように足す。新しい書き込みから、いちばん大きい版を使う。前の鍵は、その版の行がなくなるまで消さない。行があるのは `accounts`・`notices`・`allowed_people`・`waitlist`。待機リストの行は最長 180 日、待機リストから足した人への送れなかった知らせは、その人を外すまで残る。通知の宛先 (`push_subscriptions`) も、この鍵から導いた鍵で暗号化している
 - `EMAIL_LOOKUP_KEY` をなくしたり、ただ替えたりすると、登録済みの人がログインできなくなる。替えるには、すべてのアドレスの HMAC を計算し直す

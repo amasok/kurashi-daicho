@@ -162,7 +162,7 @@ Worker の大きさの上限は、`tools/bundle/worker.test.ts` で確かめる�
 | API | Hono |
 | 入力の検証 | zod |
 | パスキー | SimpleWebAuthn |
-| メールの送信 | Resend (HTTP の API を直接呼ぶ) |
+| メールの送信 | Resend (HTTP の API を直接呼ぶ)。設定 `EMAIL_PROVIDER` で、Cloudflare Email Sending (binding) にも替えられる |
 | オフライン | Service Worker (vite-plugin-pwa)、IndexedDB |
 | D1 の読み書き | Drizzle |
 | 単体・結合テスト | Vitest (サーバーは Workers の実行環境で動かす) |

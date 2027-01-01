@@ -1,13 +1,17 @@
 import type { SQL } from 'drizzle-orm';
 import { agentsConnected, stopAllAgents } from '../../contexts/agent/infrastructure/token-store.ts';
-import type { IdentityDependencies } from '../../contexts/identity/application/ports.ts';
+import type { IdentityDependencies, Mailer } from '../../contexts/identity/application/ports.ts';
 import { accountStore, deviceStore } from '../../contexts/identity/infrastructure/account-store.ts';
 import { allowedPeople } from '../../contexts/identity/infrastructure/allowed-people.ts';
 import { anonymousWrites } from '../../contexts/identity/infrastructure/anonymous-writes.ts';
 import { emailCodeStore } from '../../contexts/identity/infrastructure/email-code-store.ts';
 import { emailProtector } from '../../contexts/identity/infrastructure/email-protector.ts';
 import { keyPairStore } from '../../contexts/identity/infrastructure/key-pairs.ts';
-import { localMailer, resendMailer } from '../../contexts/identity/infrastructure/mailer.ts';
+import {
+  cloudflareMailer,
+  localMailer,
+  resendMailer,
+} from '../../contexts/identity/infrastructure/mailer.ts';
 import { noticeStore } from '../../contexts/identity/infrastructure/notice-store.ts';
 import { ownWrites } from '../../contexts/identity/infrastructure/own-writes.ts';
 import { passkeyStore } from '../../contexts/identity/infrastructure/passkey-store.ts';
@@ -30,13 +34,25 @@ import {
   readEmailKeys,
   readEmailLimits,
   readKeyChangeLimit,
+  readMailProvider,
   readPasskeySettings,
   readWaitlistSettings,
 } from '../settings.ts';
 
+function mailer(env: Env, appUrl: string): Mailer {
+  if (env.APP_ENV === 'local') return localMailer(appUrl);
+  const sender = env.EMAIL_SENDER;
+  switch (readMailProvider(env)) {
+    case 'resend':
+      return resendMailer({ apiKey: env.RESEND_API_KEY, sender, appUrl });
+    case 'cloudflare':
+      return cloudflareMailer({ binding: env.EMAIL, sender, appUrl });
+  }
+}
+
 /** identity のポートに実装をつなぐ */
 export function identityDependencies(env: Env, now: () => number): IdentityDependencies {
-  const { DB, APP_ENV, RESEND_API_KEY, EMAIL_SENDER } = env;
+  const { DB } = env;
   const limits = readEmailLimits(env);
   const keyChangesPerDay = readKeyChangeLimit(env);
   const endAgents = (accountId: string, at: number, when: SQL) =>
@@ -53,10 +69,7 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     }),
     waitlist: takesWaiting ? waitlistStore(DB, waitlistLimits) : null,
     protector,
-    mailer:
-      APP_ENV === 'local'
-        ? localMailer(appUrl)
-        : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER, appUrl }),
+    mailer: mailer(env, appUrl),
     anonymousWrites: anonymousWrites(DB, readAnonymousWriteLimits(env)),
     emailCodes: emailCodeStore(DB, limits),
     ownWrites: ownWrites(DB, keyChangesPerDay),

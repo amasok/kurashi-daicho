@@ -95,7 +95,7 @@ const R2_INSIDE = [
 ];
 // 人やエージェントが渡した URL へ行くのは 1 つのファイルだけにし、そこで行き先を確かめる (docs/stage-4.md)
 const OUTSIDE_MODULE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
-/** 決まった宛先 (Resend) にだけ送る */
+/** 決まった宛先 (Resend) にだけ送る。Cloudflare で送るときは binding を使い、`fetch` は使わない */
 const MAIL_MODULE = 'apps/worker/src/contexts/identity/infrastructure/mailer.ts';
 /** 決まったホスト (通知のサービス) にだけ送る。行き先は、送る直前にも確かめる (docs/stage-7.md) */
 const PUSH_MODULE = 'apps/worker/src/contexts/reminder/infrastructure/push-sender.ts';

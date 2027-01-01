@@ -189,6 +189,8 @@
         "R2_READ_DAILY_LIMIT": "1200",
         // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
         "FILE_UPLOADS_ENABLED": "true",
+        // メールの送り方。"resend" か "cloudflare"。要る設定が違う (docs/self-host.md)
+        "EMAIL_PROVIDER": "resend",
         "EMAIL_DAILY_LIMIT": "10",
         "EMAIL_MONTHLY_LIMIT": "300",
         "EMAIL_NOTICE_DAILY_LIMIT": "4",
@@ -304,6 +306,8 @@
         "R2_READ_DAILY_LIMIT": "15000",
         // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
         "FILE_UPLOADS_ENABLED": "true",
+        // メールの送り方。"resend" か "cloudflare"。要る設定が違う (docs/self-host.md)
+        "EMAIL_PROVIDER": "resend",
         "EMAIL_DAILY_LIMIT": "28",
         "EMAIL_MONTHLY_LIMIT": "860",
         "EMAIL_NOTICE_DAILY_LIMIT": "8",
