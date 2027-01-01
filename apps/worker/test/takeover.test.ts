@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { captureMail, count, dump, expectError } from './support/client.ts';
 import { agree, newCompletion, sendCompletion } from './support/handover.ts';
 import { admit, emailOf, invitesOf, Person, setUp, SHARED } from './support/household.ts';
+import { Agent } from './support/mcp.ts';
+import { REMINDER } from './support/reminder.ts';
+import { newToken, TOKENS } from './support/agent.ts';
 import { beforeBatch } from './support/interrupt.ts';
 import { DAY, enter, runDaily, subjects, unlock } from './support/reset.ts';
 import {
@@ -245,6 +248,24 @@ describe('申し出る', () => {
     expect(requested(sent)).toBe(0);
   });
 
+  it('1 つ前のコードが名簿を書き直していたら、残った successor_id では申し出られない', async () => {
+    const { sent, owner, heir } = await setUpFamily(3);
+    // 1 つ前のコードは、選んだ人を知らずに、名簿の列を書き替える
+    await env.DB.prepare("UPDATE households SET roster = json_remove(roster, '$.successor')").run();
+    expect((await hostRow(owner.vault)).successor_id).toBe(heir.id);
+    expect((await sendOffer(heir, await newOffer(heir))).status).toBe(409);
+    expect(requested(sent)).toBe(0);
+  });
+
+  it('権限を下げて消えた後に取り消すと、名簿からも消える', async () => {
+    const { owner, heir, everyone } = await setUpFamily(3);
+    await owner.setRole(heir, 'view');
+    expect((await rosterOf(owner)).successor?.account).toBe(heir.id);
+    await choose(owner, everyone);
+    // オーナーの分の印は、選んでいる間だけ
+    expect((await rosterOf(heir)).successor).toBeUndefined();
+  });
+
   it('名簿が、いまの鍵の版のものでなければ断る', async () => {
     const { owner, heir } = await setUpFamily(3);
     const body = await newOffer(heir);
@@ -345,6 +366,16 @@ describe('申し出る', () => {
 });
 
 describe('オーナーが取りやめにする', () => {
+  it('オーナーのエージェントと、通知の要求では消えない', async () => {
+    const { owner, heir } = await setUpFamily(3);
+    const { text, body } = await newToken(owner.account);
+    expect((await owner.browser.post(TOKENS, body)).status).toBe(204);
+    const id = await offer(heir);
+    await new Agent(owner.browser.server, text).read('find_products', {});
+    expect((await owner.browser.get(REMINDER)).status).toBe(200);
+    expect((await hostRow(owner.vault)).takeover_id).toBe(id);
+  });
+
   it('オーナーが開くと消え、7 日はもう一度申し出られない。伝言は 1 つもできていない', async () => {
     const { sent, server, owner, heir, others } = await setUpFamily(3);
     const id = await offer(heir);
@@ -512,18 +543,13 @@ describe('替える', () => {
   });
 
   it('替えた直後に名簿と鍵を替えても、後から開いた端末が確かめられる', async () => {
-    const { owner, heir, others, takeover } = await readyFamily(3);
+    const { owner, heir, others, everyone, takeover } = await readyFamily(4);
+    const [gone, last] = others as [Person, Person];
     expect((await sendTakeover(heir, takeover)).status).toBe(204);
-    await env.DB.prepare(
-      'UPDATE households SET roster = NULL, roster_version = roster_version + 5 WHERE vault_id = ?1',
-    )
-      .bind(owner.vault)
-      .run();
-    await env.DB.prepare('DELETE FROM vault_key_wraps WHERE target_id = ?')
-      .bind(owner.vault)
-      .run()
-      .catch(() => undefined);
-    for (const person of [owner, others[0] as Person]) {
+    expect((await heir.rewrap(await noteSuccessor(heir, everyone))).status).toBe(204);
+    await heir.remove(gone);
+    for (const person of [owner, last]) {
+      expect((await person.shared()).keyVersion).toBe(2);
       expect((await witness(person)).manager.account).toBe(heir.id);
     }
   });

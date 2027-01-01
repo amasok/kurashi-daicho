@@ -35,11 +35,14 @@ export function takeoverStore(
 ): TakeoverStore {
   const db = drizzle(d1);
 
-  /** いまの代と、いまの版の鍵の名簿がある */
+  /**
+   * いまの代と、いまの版の鍵の名簿があり、そこにも同じ人が書いてある。1 つ前のコードに戻していた間に
+   * 名簿が書き直されると、`successor_id` だけが残る
+   */
   const rosterIsCurrent = (vaultId: SQL) =>
     hostIs(
       vaultId,
-      sql`host.roster ->> 'term' = host.term AND host.roster ->> 'keyVersion' = ${access.keyVersionOf(vaultId)}`,
+      sql`host.roster ->> 'term' = host.term AND host.roster ->> 'keyVersion' = ${access.keyVersionOf(vaultId)} AND host.roster ->> 'successor' = host.successor_id`,
     );
 
   /** 変える前のオーナー。アカウントがもうなければ null */
@@ -87,7 +90,14 @@ export function takeoverStore(
       if (successor === undefined) {
         const outcome = firstUnmet<Outcome>([
           ...checks,
-          ['done', hostIs(vaultId, sql`host.successor_id IS NOT NULL`)],
+          // 権限を下げて選んだことが消えた後も、名簿には残っている
+          [
+            'done',
+            hostIs(
+              vaultId,
+              sql`(host.successor_id IS NOT NULL OR host.roster ->> 'successor' IS NOT NULL)`,
+            ),
+          ],
           ...follows,
         ]);
         const [[decided]] = await db.batch([

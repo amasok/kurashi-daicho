@@ -51,9 +51,10 @@ export const firstRoster = (roster: NewRoster | undefined): SQL =>
     ? sql`json_set(${partsOf(roster, FIRST_VAULT_KEY_VERSION)}, '$.term', 1), ${roster.version}`
     : sql`NULL, 0`;
 
-function partsOf({ content, seals }: NewRoster, keyVersion: number): string {
+/** 中身に書いた「あとを頼む人」も置く。足す前のコードが書いた名簿には、項目がない */
+function partsOf({ content, seals, successor }: NewRoster, keyVersion: number): string {
   const byAccount = Object.fromEntries(seals.map(({ accountId, seal }) => [accountId, seal]));
-  return JSON.stringify({ keyVersion, content, seals: byAccount });
+  return JSON.stringify({ keyVersion, content, seals: byAccount, successor });
 }
 
 /** その人に返す名簿。ほかの人への印は返さない */

@@ -80,7 +80,10 @@ export function openHandover(
 
 /**
  * あとを頼まれた人が、オーナーになるときに、全員 (自分も、前のオーナーも) へ作る伝言 (docs/takeover.md)。
- * 「オーナーになる」を押すまで作らない
+ * 「オーナーになる」を押すまで作らない。
+ *
+ * 呼ぶ側が先に、自分への印で開いた名簿の `successor` が自分で、代と鍵の版がいまのもので、(代, 版) が見たことのある
+ * ものより前でないことを確かめる
  * @param handoverKey 自分と受け取る人の `handoverKeyFor`
  * @param manager 自分
  * @param members いまのメンバー全員。公開鍵と名前は、前のオーナーの名簿から取る
