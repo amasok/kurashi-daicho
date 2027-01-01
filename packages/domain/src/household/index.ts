@@ -16,6 +16,7 @@ export {
 } from './limits.ts';
 export {
   looksLikeWord,
+  looksSame,
   MAX_HOUSEHOLD_NAME_LENGTH,
   parseHouseholdName,
   shownHouseholdName,

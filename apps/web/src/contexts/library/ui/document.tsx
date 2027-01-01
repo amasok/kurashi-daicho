@@ -1,4 +1,4 @@
-import { documentsInUse, type ProductDocument } from '@torisetsu/domain/library';
+import { documentsInUse, oneLine, type ProductDocument } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { isDeleted, type ProductEntry } from '../application/state.ts';
 import { Confirm, Question } from './confirm.tsx';
@@ -75,8 +75,9 @@ function Viewer({
   onRemoved: () => void;
 }) {
   const shown = useShown();
+  const name = oneLine(document.name);
   const removal = {
-    question: `「${document.name}」を消しますか。送り終わっていれば、30 日の間は、設定の「消したもの」から戻せます。`,
+    question: `「${name}」を消しますか。送り終わっていれば、30 日の間は、設定の「消したもの」から戻せます。`,
     answer: '消す',
     disabled: !writable || viewOnly || locked !== null,
     problemText,
@@ -111,7 +112,7 @@ function Viewer({
       <BackBar
         title={
           <Heading>
-            {calledName(product)}の{document.name}
+            {calledName(product)}の{name}
           </Heading>
         }
         onBack={onBack}
@@ -181,7 +182,7 @@ function Viewer({
             file={file}
             delivery={delivery}
             large={large}
-            label={isPdf ? document.name : `${document.name} ${String(at + 1)} ページ目`}
+            label={isPdf ? name : `${name} ${String(at + 1)} ページ目`}
             PdfView={PdfView}
           />
         )}

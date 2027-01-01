@@ -119,7 +119,7 @@ export function DocumentRows({
           <Link to={documentPath(id, document.id)}>
             <Icon name={isAway(document, state, online) ? 'offline' : 'document'} />
             <div>
-              <strong>{document.name}</strong>
+              <strong>{oneLine(document.name)}</strong>
               <span>{detailOf(document)}</span>
             </div>
             <Icon name="forward" size={20} />
@@ -210,7 +210,7 @@ export function Documents({
       {opensManual ? (
         <Link to={documentPath(id, manual.id)} className="button button-main">
           <Icon name="document" />
-          {manual.name}を開く
+          {oneLine(manual.name)}を開く
         </Link>
       ) : (
         asking &&

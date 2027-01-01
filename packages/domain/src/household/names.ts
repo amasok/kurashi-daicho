@@ -1,4 +1,4 @@
-import { isVisible, oneLine } from '../library/index.ts';
+import { isVisible, oneLine, visibleText } from '../library/index.ts';
 
 /** 保管庫の名前と、メンバーに見せる人の名前の長さの上限 */
 export const MAX_HOUSEHOLD_NAME_LENGTH = 40;
@@ -26,6 +26,12 @@ export function shownHouseholdName(text: string): string | undefined {
   return isVisible(name) ? name : undefined;
 }
 
-/** 見えない文字を除くと、画面が使う言葉と同じ。見分けられるように、何かを添えて出す */
-export const looksLikeWord = (name: string, word: string): boolean =>
-  name.normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\s\u2800]/gu, '') === word;
+/** 見えない文字と、全角と半角のような書き方の違いを除いた名前 */
+const comparedName = (name: string | null): string => visibleText(name ?? '').normalize('NFKC');
+
+/** 画面が使う言葉と同じに見える。見分けられるように、何かを添えて出す */
+export const looksLikeWord = (name: string, word: string): boolean => comparedName(name) === word;
+
+/** 2 つの名前が同じに見える。見分けられるように、日付などを添えて出す。どちらも開けない名前なら、同じとする */
+export const looksSame = (a: string | null, b: string | null): boolean =>
+  comparedName(a) === comparedName(b);

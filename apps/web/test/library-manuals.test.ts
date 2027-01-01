@@ -2,7 +2,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Bytes } from '@torisetsu/crypto';
 import { MAX_FILE_BYTES, type Product, type ProductFile } from '@torisetsu/domain/library';
-import { exportProducts, safeName } from '../src/contexts/library/application/export.ts';
+import {
+  distinctNames,
+  exportProducts,
+  safeName,
+} from '../src/contexts/library/application/export.ts';
 import { checkPdf, isPdf, PdfRefused } from '../src/contexts/library/application/pdf.ts';
 import { isOnDevice } from '../src/contexts/library/application/placing.ts';
 import { LibraryError } from '../src/contexts/library/application/ports.ts';
@@ -455,6 +459,36 @@ describe('書き出し', () => {
     expect(csv).toContain(`"'@SUM(1)",,"'-1","'+1",,12,`);
     expect(csv).toContain(`"'=HYPERLINK(""https://example.com"")"`);
     expect(csv).toContain('"1 行目\n""2 行目""",,"\'＝1"');
+  });
+
+  it.each([' ', '\u3000', '\u00A0', '\0', '\uFEFF', '\u200B', '\u202E', ' \u200B\n '])(
+    'CSV の式の前に %j があっても、式として動かさない',
+    async (before) => {
+      const items = ['=', '+', '-', '@', '＝'].map((sign) => ({
+        id: sign,
+        product: product({ name: '架空の車', maker: `${before}${sign}1` }),
+      }));
+      const { csv } = await exportedBy(exportProducts(personalOnly(items), Date.now(), read));
+      for (const sign of ['=', '+', '-', '@', '＝']) {
+        expect(csv).toContain(`,"'${before}${sign}1",`);
+      }
+    },
+  );
+
+  it('CSV の数と、途中に記号のある文は、そのまま書き出す', async () => {
+    const maker = ' 1 - 2 = 3';
+    const items = [{ id: 'a', product: product({ name: '架空の車', maker, price: -12 }) }];
+    const { csv } = await exportedBy(exportProducts(personalOnly(items), Date.now(), read));
+    expect(csv).toContain(`"架空の車",,"${maker}",,,-12,`);
+  });
+
+  it('見えない文字だけが違う保管庫の名前にも、番号を付ける', () => {
+    expect(distinctNames(['みどり家', 'みどり家\u200B', 'みどり家\u3164', '町内会'])).toEqual([
+      'みどり家',
+      'みどり家\u200B (2)',
+      'みどり家\u3164 (3)',
+      '町内会',
+    ]);
   });
 
   it('ZIP の検査の値が、決まった計算と同じ', () => {

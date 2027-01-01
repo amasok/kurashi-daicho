@@ -12,7 +12,7 @@ import { canFix } from '../application/missing.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { BenefitYen, Unpriced } from './benefits.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, dateText, shortYen } from './messages.ts';
+import { calledName, dateText } from './messages.ts';
 import { type Fixing, type MissingItem, MissingList } from './missing-list.tsx';
 import { dividendPath, type Navigation, productPath } from './navigation.ts';
 import { SectionHead } from './sections.tsx';
@@ -21,6 +21,18 @@ const PARTS = { paid: '実績', planned: '予想', benefit: '優待' } as const;
 type Part = keyof typeof PARTS;
 
 const yenText = (yen: number): string => yen.toLocaleString('ja-JP');
+
+/**
+ * 狭い所に出す、およその円。「980」「0.3万」「1.2万」「35万」「1.2億」。数字は 3 つまで。正確な額は、必ず別に出す
+ * @returns 数と、その単位
+ */
+export function shortYen(yen: number): readonly [value: string, unit: '' | '万' | '億'] {
+  if (yen < 1000) return [String(yen), ''];
+  // 四捨五入して 1000 万になるものも、億にする
+  const [size, unit] = yen < 9_995_000 ? ([1e4, '万'] as const) : ([1e8, '億'] as const);
+  const value = yen / size;
+  return [String(Number(value.toFixed(value < 9.95 ? 1 : 0))), unit];
+}
 
 /** 暦の 1 年の、月ごとの額。実績・予想・優待を 1 本に積み、下に同じ額の表を置く。隠している間は出さない */
 export function DividendMonths({

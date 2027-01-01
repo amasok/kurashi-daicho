@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { DELETED_LIFETIME, deleterOf, type ProductDocument } from '@torisetsu/domain/library';
+import {
+  DELETED_LIFETIME,
+  deleterOf,
+  oneLine,
+  type ProductDocument,
+} from '@torisetsu/domain/library';
 import { purgedAt } from '../application/library.ts';
 import { type DeletedDocument, listDeleted, listDeletedDocuments } from '../application/lists.ts';
 import {
@@ -103,7 +108,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
             <h2>書類</h2>
             <ul className="items deleted">
               {documents.map(({ entry, document }) => {
-                const title = `${calledName(entry.product)}の${document.name}`;
+                const title = `${calledName(entry.product)}の${oneLine(document.name)}`;
                 return (
                   <DeletedDocumentItem
                     key={`${document.id} ${String(document.deletedAt)}`}

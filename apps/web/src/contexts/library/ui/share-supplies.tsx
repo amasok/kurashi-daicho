@@ -1,7 +1,6 @@
 import { isVisible, oneLine } from '@torisetsu/domain/library';
 import { useId, useRef, useState } from 'react';
 import type { SoonRow } from '../application/lists.ts';
-import { calledName } from './messages.ts';
 
 /** そろそろ買うものを、端末の「共有」で送るところ */
 const TEXTS = {
@@ -25,7 +24,7 @@ export const namesToBuy = (rows: readonly SoonRow[]): string[] => [
     rows
       .filter(({ task }) => !task)
       .map(({ entry: { product } }) => {
-        const called = plainName(calledName(product));
+        const called = plainName(product.nickname ?? product.name);
         // 呼び名が見えない文字だけなら、製品の名前で送る
         return isVisible(called) ? called : plainName(product.name);
       })
