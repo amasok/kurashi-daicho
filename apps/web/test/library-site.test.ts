@@ -28,7 +28,7 @@ import {
 } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import { libraryApi, libraryError } from '../src/contexts/library/infrastructure/library-api.ts';
-import { siteImageText } from '../src/contexts/library/ui/messages.ts';
+import { siteImageText } from '../src/contexts/library/ui/photo-messages.ts';
 import {
   exportedBy,
   FakeDevice,

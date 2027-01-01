@@ -1,5 +1,6 @@
 // 消耗品の登録・「買った」・目安・値上がり・お金 (docs/supplies.md の S-2)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
+import type { CalendarDate, Product } from '../packages/domain/src/library/index.ts';
 import { fits, signUp } from './support/identity.ts';
 import {
   button,
@@ -14,6 +15,7 @@ import {
   tab,
   title,
 } from './support/library.ts';
+import { putProducts } from './support/put-products.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -32,9 +34,9 @@ function watchErrors(page: Page): string[] {
 }
 
 /** どの幅でもはみ出さないことを確かめ、SUPPLY_SHOTS に置き場所を渡したときだけ、写真を撮る */
-async function look(page: Page, name: string): Promise<void> {
+async function look(page: Page, name: string, widths = [320, 1200, 390]): Promise<void> {
   const directory = process.env.SUPPLY_SHOTS;
-  for (const width of [320, 1200, 390]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator('.list-pane, .detail-pane')).toHaveCount(width > 1000 ? 2 : 1);
     await fits(page);
@@ -303,4 +305,158 @@ test('「買った」で量だけを空にすると、標準の量で記録で�
   await pressReady(page, '記録する');
   await expect(page.getByText('に買ったことを記録しました。')).toBeVisible();
   await expect(records(page)).toContainText(['1.5 kg（1 kg あたり 800円）']);
+});
+
+/** `lastDaysAgo` 日前と、その 30 日前に買ったもの */
+const boughtTwice = (name: string, lastDaysAgo: number, part: Partial<Product> = {}): Product => ({
+  ...{ format: 1, kind: 'supply', name, warranties: [], documents: [], editedAt: 1 },
+  purchases: [lastDaysAgo + 30, lastDaysAgo].map((days) => ({
+    id: crypto.randomUUID(),
+    on: new Date(Date.now() - days * 864e5).toLocaleDateString('sv-SE') as CalendarDate,
+    price: 98765,
+  })),
+  ...part,
+});
+
+test('買うものの名前だけを、選んで「共有」に渡す。取りやめ・失敗・共有のないブラウザ', async ({
+  page,
+}) => {
+  const { recoveryKey } = await signUp(page, 'e2e-502@example.com');
+  const errors = watchErrors(page);
+  // 共有の画面は OS のものなので、受け取った値と、返す結果だけを替える
+  await page.addInitScript(() => {
+    const shared = { given: [] as unknown[], copied: [] as string[], failure: '' };
+    Object.assign(window, { shared });
+    if (sessionStorage.getItem('unshareable') === null) {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: (data: unknown) => {
+          shared.given.push(data);
+          return shared.failure
+            ? Promise.reject(new DOMException('', shared.failure))
+            : Promise.resolve();
+        },
+      });
+    } else {
+      Reflect.deleteProperty(Navigator.prototype, 'share');
+    }
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          if (shared.failure) return Promise.reject(new DOMException('', shared.failure));
+          shared.copied.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  interface Shared {
+    given: unknown[];
+    copied: string[];
+    failure: string;
+  }
+  const shared = () => page.evaluate(() => (window as unknown as { shared: Shared }).shared);
+  const failWith = (failure: string) =>
+    page.evaluate((name) => {
+      (window as unknown as { shared: Shared }).shared.failure = name;
+    }, failure);
+  const toggle = button(page, '買うものを送る');
+  const names = frame(page).getByRole('checkbox');
+  // 列の数が変わる幅をまたぐと、開いた枠は閉じる
+  const narrow = [320, 390];
+  const copied = page.getByText('コピーしました。送りたい所に貼り付けてください。');
+
+  // メンテしかなければ、送るところを出さない
+  await putProducts(page, recoveryKey, [
+    {
+      ...{ format: 1, kind: 'car', name: '架空の車', warranties: [], documents: [] },
+      editedAt: 1,
+      care: [{ id: '000000000001', name: '洗車', every: 1, unit: 'month' }],
+      careLog: [
+        {
+          ...{ id: '000000000011', taskId: '000000000001' },
+          on: (await dayBefore(page, 33)) as CalendarDate,
+        },
+      ],
+    },
+  ]);
+  await page.reload();
+  await expect(frame(page)).toContainText('洗車');
+  await expect(toggle).toHaveCount(0);
+
+  await putProducts(page, recoveryKey, [
+    boughtTwice('ほしぞら洗剤 1.5kg', 30, { nickname: 'ほしぞら\n洗剤' }),
+    boughtTwice('みなもの柔軟剤', 29),
+    boughtTwice('みなもの柔軟剤', 28),
+    boughtTwice('架空のせっけん', 27),
+    boughtTwice('とても長い名前の、架空の台所用アルコール除菌スプレー詰め替え用', 26),
+  ]);
+  await page.reload();
+  // はじめは 3 件だけ見せるが、送る一覧には全部出す
+  await expect(frame(page).getByRole('link')).toHaveCount(3);
+  await toggle.click();
+  await expect(names).toHaveCount(4);
+  for (const box of await names.all()) await expect(box).toBeChecked();
+  await look(page, '20-share', narrow);
+
+  // 読むだけなので、つながっていなくても送れる
+  await page.context().setOffline(true);
+  await expect(page.getByText('オフラインです')).toBeVisible();
+  await page.getByLabel('架空のせっけん').uncheck();
+
+  // 取りやめたら、何も言わずに、選んだまま残す
+  await failWith('AbortError');
+  await button(page, '送る').click();
+  await expect.poll(async () => (await shared()).given.length).toBe(1);
+  await expect(page.getByLabel('架空のせっけん')).not.toBeChecked();
+  await expect(frame(page).getByRole('status')).toHaveText('');
+  await expect(button(page, 'コピー')).toHaveCount(0);
+
+  // ほかの失敗では、コピーを勧める
+  await failWith('NotAllowedError');
+  await button(page, '送る').click();
+  await expect(page.getByText('共有できませんでした。')).toBeVisible();
+  await look(page, '21-share-failed', narrow);
+  const text =
+    'ほしぞら 洗剤\nみなもの柔軟剤\nとても長い名前の、架空の台所用アルコール除菌スプレー詰め替え用';
+  await button(page, 'コピー').click();
+  await expect(page.getByLabel('送る文')).toHaveValue(text);
+  await look(page, '22-copy-failed', narrow);
+  await failWith('');
+  await button(page, 'コピー').click();
+  await expect(copied).toBeVisible();
+  expect((await shared()).copied).toEqual([text]);
+
+  // 送れたら閉じて、押したボタンに戻す。渡すのは文だけで、URL も題も付けない
+  await button(page, '送る').click();
+  await expect(names).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  expect((await shared()).given).toEqual([{ text }, { text }, { text }]);
+  await page.context().setOffline(false);
+
+  // 共有のないブラウザでは、はじめからコピー。1 つも選ばなければ、渡さない
+  await page.evaluate(() => {
+    sessionStorage.setItem('unshareable', '1');
+  });
+  await page.reload();
+  await toggle.click();
+  await expect(button(page, 'コピー')).toBeVisible();
+  await expect(button(page, '送る')).toHaveCount(0);
+  for (const box of await names.all()) await box.uncheck();
+  await expect(page.getByText('送るものに、1 つ以上印を付けてください。')).toBeVisible();
+  await button(page, 'コピー').click({ force: true });
+  await names.last().check();
+  await button(page, 'コピー').click();
+  await expect(copied).toBeVisible();
+  await look(page, '23-copy', narrow);
+  await page.setViewportSize({ width: 1200, height: 844 });
+  await toggle.click();
+  await expect(names).toHaveCount(4);
+  await look(page, '24-wide', [1200]);
+  expect((await shared()).copied).toEqual([
+    'とても長い名前の、架空の台所用アルコール除菌スプレー詰め替え用',
+  ]);
+  // つながらない間の、通信の失敗は数えない
+  expect(errors.filter((text) => !text.includes('ERR_INTERNET_DISCONNECTED'))).toEqual([]);
 });

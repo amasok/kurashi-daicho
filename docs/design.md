@@ -109,7 +109,7 @@ E2EE ではサーバーで画面を組み立てる利点が薄いので、画面
 
 ### 後から読む画面
 
-最初に読む JavaScript は、起動・ログイン・期限・一覧と、記録と送信の仕組みだけにする。残りは 4 つの塊に分け、後から読む。記録を見る・直す画面 (`library/ui/record-screens.tsx`) と、お金 (支払い・資産・配当。`library/ui/money-screens.tsx`) と、設定から先 (`app/settings-screens.tsx`) と、設定の中でもめったに開かない、オーナーが替わることの画面 (譲る・引き継ぐ。`household/ui/owner-screens.tsx`) の 4 つ。記録とお金の両方で使うものは `shared-screens` に、設定とオーナーの画面の両方で使うものは `household-parts` に、bundler が分ける。二重には入らず、どちらかを開くときに、並べて一緒に読む
+最初に読む JavaScript は、起動・ログイン・期限・一覧と、記録と送信の仕組みだけにする。残りは 4 つの塊に分け、後から読む。記録を見る・直す画面 (`library/ui/record-screens.tsx`) と、お金 (支払い・資産・配当。`library/ui/money-screens.tsx`) と、設定から先 (`app/settings-screens.tsx`) と、設定の中でもめったに開かない、オーナーが替わることの画面 (譲る・引き継ぐ。`household/ui/owner-screens.tsx`) の 4 つ。期限の画面の「買うものを送る」で開く枠も、記録の塊に入れる。記録とお金の両方で使うものは `shared-screens` に、設定とオーナーの画面の両方で使うものは `household-parts` に、bundler が分ける。二重には入らず、どちらかを開くときに、並べて一緒に読む
 
 - 出すのは `library/ui/late-screen.tsx` の `LateScreen`。読めていれば、待ちを挟まずにすぐ描く。`React.lazy` は、読めていても 1 度は待ちの表示を挟み、画面の動きが途切れるので使わない
 - はじめの画面が出たら、手が空いたときに、残りも読んでおく (`app/read-ahead.ts`)。開くときに待たせないためだけではない。はじめて開いた画面は Service Worker が受け持たないので、直後に電波が切れると、読んでいない塊は開けない。ほかのタブが新しい版に替えると、前の版の塊は端末からもサーバーからも消える。どちらでも、読んであれば、開いたままの画面で続けられる

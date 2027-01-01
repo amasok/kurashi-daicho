@@ -30,12 +30,10 @@ import {
   calledName,
   DOCUMENT_NAMES,
   itemName,
-  PDF_PROBLEMS,
-  PHOTO_PROBLEMS,
   PICTURE_NAME,
   problemTextFor,
-  siteImageText,
 } from './messages.ts';
+import { PDF_PROBLEMS, PHOTO_PROBLEMS, siteImageText } from './photo-messages.ts';
 import { productPath } from './navigation.ts';
 import {
   BackBar,
