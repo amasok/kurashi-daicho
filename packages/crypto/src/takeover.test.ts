@@ -1,13 +1,14 @@
 // オーナーの引き継ぎ (docs/takeover.md)。名簿に書いた「あとを頼む人」と、その人が作る伝言。名前は架空のもの
 import { describe, expect, it } from 'vitest';
-import type { Bytes } from './bytes.ts';
-import { decodeContent, toContact, toList } from './content.ts';
+import { type Bytes, sha256 } from './bytes.ts';
+import { decodeContent, encodeContent, toContact, toList } from './content.ts';
 import { exchangeWrappingKeyFromAccountKey } from './derive.ts';
 import {
   createExchangeKeyPair,
   type ExchangeKeyPair,
   handoverKeyFor,
   handoverKeyFrom,
+  rosterSealKeyFor,
   rosterSealKeyFrom,
 } from './exchange.ts';
 import {
@@ -20,7 +21,7 @@ import {
 import type { NotedMember } from './notes.ts';
 import { recordAdditionalData, recordKeyFromVaultKey } from './record.ts';
 import { openRoster, type Roster, sealRoster, type Successor } from './roster.ts';
-import { open } from './seal.ts';
+import { open, seal } from './seal.ts';
 import { type AccountKey, generateVaultKey, importVaultKey } from './secrets.ts';
 import { flip, sequence } from './test-support.ts';
 
@@ -110,6 +111,58 @@ describe('あとを頼む人を書いた名簿', () => {
     // 足す前の openRoster がしていた読み方
     const members = toList(decodeContent(await plain(all, roster)).members, toContact);
     expect(members).toEqual(all.members.map(({ account, publicKey }) => ({ account, publicKey })));
+  });
+
+  it('後の版の VK で包み直した名簿と、鍵の版のない名簿を断る', async () => {
+    const all = await family();
+    const { roster, seals } = await sealRoster(
+      all.key,
+      all.owner,
+      PLACE,
+      all.members,
+      all.successor,
+    );
+    const content = await plain(all, roster);
+    const later = { ...PLACE, keyVersion: 6 };
+    const wrapped = await seal(
+      all.key.key,
+      recordAdditionalData({
+        ...{ vault: 'vault-1', keyVersion: 6, type: 'household-roster', id: 'vault-1', version: 3 },
+      }),
+      content,
+    );
+    const sealKey = await rosterSealKeyFrom(all.pairs.old.publicKey, all.pairs.other);
+    const own = { roster: wrapped, seal: sealOf(seals, 'other') };
+    await expect(
+      openRoster(all.key, sealKey, { ...later, recipient: 'other' }, own),
+    ).rejects.toThrow(INVALID);
+    // 鍵の版を書く前の名簿。正しい印が付いていても使わない
+    const { keyVersion, ...old } = decodeContent(content);
+    expect(keyVersion).toBe(5);
+    const bytes = encodeContent(old);
+    const unbound = await seal(
+      all.key.key,
+      recordAdditionalData({
+        ...{ vault: 'vault-1', keyVersion: 5, type: 'household-roster', id: 'vault-1', version: 3 },
+      }),
+      bytes,
+    );
+    const mark = await seal(
+      (await rosterSealKeyFor(all.pairs.old, all.pairs.other.publicKey)).key,
+      recordAdditionalData({
+        ...{ vault: 'vault-1', keyVersion: 1, type: 'household-roster-seal', id: 'other' },
+        version: 3,
+      }),
+      await sha256(bytes),
+    );
+    await expect(
+      openRoster(
+        all.key,
+        sealKey,
+        { ...PLACE, recipient: 'other' },
+        { roster: unbound, seal: mark },
+      ),
+    ).rejects.toThrow(INVALID);
   });
 
   it('開いた名簿の人を、次の名簿に書き写せる', async () => {

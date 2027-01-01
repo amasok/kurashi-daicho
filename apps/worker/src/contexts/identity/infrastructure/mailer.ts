@@ -28,10 +28,17 @@ export function resendMailer(settings: {
     // 送れたのに記録できず、送り直したときも、届くのを 1 通にする
     sendNotice: (to, notice) =>
       send((from) => noticeEmail(from, to, notice, settings.appUrl), {
-        'Idempotency-Key': notice.id,
+        'Idempotency-Key': idempotencyKeyOf(notice),
       }),
   };
 }
+
+/**
+ * 送り直しても変わらない値。引き継ぎの申し出の ID は申し出た人が決めるので、同じ ID の別の申し出を、送り直しと
+ * 取り違えさせないように、サーバーの決めた日時も入れる。ほかの ID はサーバーが決めるので、そのまま使う
+ */
+const idempotencyKeyOf = ({ id, kind, createdAt }: Notice): string =>
+  kind === 'takeover-requested' ? `${id}:${String(createdAt)}` : id;
 
 /**
  * Cloudflare Email Sending で送る。binding か差出人がなければ、送らずに失敗する。

@@ -5,9 +5,11 @@ import {
   exchangeWrappingKeyFromAccountKey,
   generateAccountKey,
   handoverKeyFor,
+  openRoster,
+  recordKeyFromVaultKey,
+  rosterSealKeyFrom,
   sealHandover,
   sealRoster,
-  recordKeyFromVaultKey,
   sealTakeover,
   type Successor,
 } from '@torisetsu/crypto';
@@ -16,7 +18,16 @@ import type {
   HandoverMessage,
   StoredHousehold,
 } from '../src/contexts/household/application/ports.ts';
-import { admit, choose, family, rotate, takeOver, waitForTakeover } from './support/family.ts';
+import {
+  admit,
+  choose,
+  complete,
+  family,
+  offer,
+  rotate,
+  takeOver,
+  waitForTakeover,
+} from './support/family.ts';
 import type { Home } from './support/household.ts';
 import { Tab } from './support/household-tab.ts';
 
@@ -64,9 +75,10 @@ async function sealAs(
   author: Tab,
   to: Tab,
   claimed: Contact = own(author, id).contact,
+  place = { term: 2, keyVersion: 1 },
 ) {
   const key = await handoverKeyFor(own(author, id).exchange, own(to, id).contact.publicKey);
-  const context = { vault: id, recipient: to.accountId, term: 2, keyVersion: 1 };
+  const context = { vault: id, recipient: to.accountId, ...place };
   return sealTakeover(key, context, claimed, [claimed]);
 }
 
@@ -93,9 +105,9 @@ async function forgedRoster(
     people,
     successor,
   );
-  const seal = seals.find(({ account }) => account === to.accountId)?.seal;
-  if (!seal) throw new Error('印がない');
-  return { version, term: 1, keyVersion: 1, content: roster, seal };
+  const mark = seals.find(({ account }) => account === to.accountId)?.seal;
+  if (!mark) throw new Error('印がない');
+  return { version, term: 1, keyVersion: 1, content: roster, seal: mark };
 }
 
 const withProof = (message: HandoverMessage, change: (proof: Proof) => Proof): HandoverMessage => {
@@ -394,6 +406,12 @@ describe('オーナーの 2 つの端末', () => {
     useFirst();
     await aoi.refresh();
     await aoi.change({ kind: 'open' });
+    // 戻したことは、端末では確かめられない。運営者に聞いてもらう
+    expect(aoi.household).toMatchObject({
+      ...{ keys: 'owner-returned', returned: { accountId: aoi.accountId } },
+    });
+    expect(await aoi.households.trustReturned(id, aoi.accountId)).toBeNull();
+    await aoi.change({ kind: 'open' });
     expect(aoi.household.keys).toBe('open');
     expect(aoi.keysOf(id)?.manager.account).toBe(umi.accountId);
   });
@@ -421,4 +439,223 @@ describe('オーナーの 2 つの端末', () => {
     await second.change({ kind: 'choose-successor', household, member: kai.accountId });
     expect(second.household.successor?.name).toBe('かい');
   });
+});
+
+/** サーバーの持つ、`to` の分の名簿 */
+function rosterTo({ roster }: Home, to: Tab): Proof['roster'] {
+  const mark = roster?.seals.find(({ accountId }) => accountId === to.accountId)?.seal;
+  if (!roster || !mark) throw new Error('名簿か印がない');
+  const { version, term, keyVersion, content } = roster;
+  return { version, term, keyVersion, content: content.slice(), seal: mark.slice() };
+}
+
+async function handOver(owner: Tab, heir: Tab) {
+  await owner.refresh();
+  const { id: household } = owner.household;
+  expect(await owner.households.askHandover(household, heir.accountId)).toBeNull();
+  await heir.refresh();
+  const request = heir.household.handover?.id ?? expect.fail('頼みが届いていない');
+  await heir.change({ kind: 'take-over', household, request });
+  await owner.refresh();
+  await owner.change({ kind: 'hand-over', household, member: heir.accountId, request });
+  expect(owner.households.state()).toMatchObject({ problem: null, done: { kind: 'hand-over' } });
+}
+
+it('取り消された人が、古い名簿を新しい鍵で包み直しても、ほかの人は受け取らない', async () => {
+  const made = await family();
+  const { server, aoi, sora, umi, id, home } = made;
+  await choose(aoi, sora);
+  await umi.refresh();
+  const old = rosterTo(home, umi);
+  await choose(aoi, null);
+  home.needsNewKey = true;
+  await aoi.refresh();
+  await rotate(aoi, [sora, umi]);
+  // うみには、新しい名簿だけを隠す
+  server.tamper = (it) => ({ ...it, roster: null });
+  await umi.refresh();
+  server.tamper = null;
+  await sora.refresh();
+  const keyAt = (tab: Tab, version: number) => {
+    const { vault } = own(tab, id);
+    const known = [vault, ...(vault.previous ?? [])].find((it) => it.keyVersion === version);
+    return recordKeyFromVaultKey(known?.key ?? expect.fail('鍵がない'));
+  };
+  const { manager } = umi.keysOf(id) ?? expect.fail('鍵がない');
+  // 前の鍵で開いた中身を、そのまま新しい鍵で閉じる。印は、前にもらったものを使い回す。同じ中身になるのは、
+  // 名簿に鍵の版がない間だけ (印の確かめは packages/crypto の takeover.test.ts)
+  const { members, successor } = await openRoster(
+    await keyAt(umi, 1),
+    await rosterSealKeyFrom(manager.publicKey, own(umi, id).exchange),
+    { vault: id, keyVersion: 1, term: 1, version: old.version, recipient: umi.accountId },
+    { roster: old.content, seal: old.seal },
+  );
+  const { roster: content } = await sealRoster(
+    await keyAt(sora, 2),
+    {
+      account: aoi.accountId,
+      keyPair: { ...own(sora, id).exchange, publicKey: manager.publicKey },
+    },
+    { vault: id, keyVersion: 2, term: 1, version: old.version },
+    members,
+    successor,
+    true,
+  );
+  const message = await sealAs(made, sora, umi, undefined, { term: 2, keyVersion: 2 });
+  const managerId = sora.accountId;
+  const takeover = { roster: { ...old, keyVersion: 2, content }, keyWrap: null };
+  server.tamper = (it) => ({
+    ...{ ...it, managerId, term: 2, roster: null },
+    handoverMessages: [{ term: 2, managerId, keyVersion: 2, content: message, takeover }],
+  });
+  await umi.refresh();
+  expectUnmoved(umi, made, 2);
+});
+
+describe('譲った前のオーナーに、戻って引き継がれたと偽る', () => {
+  /** そらを選んだことのあるあおいが、うみに譲った */
+  async function handed(rotated: boolean) {
+    const made = await family();
+    const { aoi, sora, umi, id, home } = made;
+    await choose(aoi, sora);
+    await aoi.refresh();
+    const old = rosterTo(home, aoi);
+    await handOver(aoi, umi);
+    await umi.change({ kind: 'open' });
+    if (rotated) {
+      home.needsNewKey = true;
+      await umi.refresh();
+      await rotate(umi, [aoi, sora]);
+    }
+    await aoi.refresh();
+    await aoi.change({ kind: 'open' });
+    const keyVersion = rotated ? 2 : 1;
+    expect(aoi.keysOf(id)).toMatchObject({
+      ...{ manager: { account: umi.accountId, term: 2 }, vault: { keyVersion } },
+    });
+    await sora.refresh();
+    const content = await sealAs(made, sora, aoi, undefined, { term: 5001, keyVersion });
+    const managerId = sora.accountId;
+    const message = {
+      ...{ term: 5001, managerId, keyVersion, content },
+      takeover: { roster: { ...old, keyVersion }, keyWrap: null },
+    };
+    const lie = (it: StoredHousehold): StoredHousehold => ({
+      ...{ ...it, managerId, term: 5001, versionFloor: 5000, roster: null },
+      handoverMessages: [message],
+    });
+    return { ...made, lie };
+  }
+
+  it.each([
+    ['鍵は前のまま', false],
+    ['鍵を入れ替えた後', true],
+  ])('鍵を開いても、黙って替わらない: %s', async (_, rotated) => {
+    const { server, aoi, umi, id, lie } = await handed(rotated);
+    server.tamper = lie;
+    await aoi.refresh();
+    expect(aoi.household).toMatchObject({
+      ...{ keys: 'owner-returned', returned: { accountId: aoi.accountId } },
+    });
+    await aoi.change({ kind: 'open' });
+    expect(aoi.household.keys).toBe('owner-returned');
+    expect(aoi.keysOf(id)?.manager).toMatchObject({ account: umi.accountId, term: 2 });
+  });
+
+  it('先に、戻ったとだけ言われて鍵を開いても、その後の引き継ぎを受け取らない', async () => {
+    const { server, aoi, sora, umi, id, lie } = await handed(false);
+    const aoiId = aoi.accountId;
+    server.tamper = (it) => ({
+      ...{ ...it, managerId: aoiId, term: 1, versionFloor: 5000 },
+      ...{ roster: null, handoverMessages: [] },
+    });
+    await aoi.refresh();
+    await aoi.change({ kind: 'open' });
+    expect(aoi.keysOf(id)?.manager).toMatchObject({ account: umi.accountId, term: 2 });
+    server.tamper = lie;
+    await aoi.refresh();
+    await aoi.change({ kind: 'open' });
+    expect(aoi.household.keys).not.toBe('open');
+    expect(aoi.keysOf(id)?.manager.account).not.toBe(sora.accountId);
+  });
+
+  it('譲り受けたことのある人に、譲り受けた伝言を出し直しても、戻らない', async () => {
+    const { server, aoi, sora, id, home } = await family();
+    await handOver(aoi, sora);
+    const message = structuredClone(messageTo(home, sora));
+    await sora.change({ kind: 'open' });
+    await handOver(sora, aoi);
+    await sora.change({ kind: 'open' });
+    const isNow = { account: aoi.accountId, term: 3 };
+    expect(sora.keysOf(id)?.manager).toMatchObject(isNow);
+    const managerId = sora.accountId;
+    server.tamper = (it) => ({
+      ...{ ...it, managerId, term: 2, versionFloor: 5000, roster: null },
+      handoverMessages: [message],
+    });
+    await sora.refresh();
+    await sora.change({ kind: 'open' });
+    expect(sora.keysOf(id)?.manager).toMatchObject(isNow);
+    expect(sora.household.keys).not.toBe('open');
+  });
+});
+
+it('断られた前の伝言で、外した人を、はじめて開く端末の控えに戻せない', async () => {
+  const { server, aoi, sora, umi, id, home } = await family();
+  const kai = await Tab.signUp(server, 'kai@example.com');
+  await admit(aoi, kai, 'かい');
+  await choose(aoi, sora);
+  await offer(sora);
+  // 替えられる日を偽り、早く押させて、伝言を手に入れる
+  server.tamper = (it) => ({
+    ...it,
+    takeover: it.takeover && { ...it.takeover, readyAt: server.time },
+  });
+  await sora.refresh();
+  const roster = rosterTo(home, sora);
+  const { members } = structuredClone(home);
+  const [{ keyWrap } = { keyWrap: null }] = members.filter((it) => it.accountId === sora.accountId);
+  const removed = members.find((it) => it.accountId === kai.accountId) ?? expect.fail('いない');
+  await complete(sora);
+  server.tamper = null;
+  expect(home.term).toBe(1);
+  const { messages } = server.sent('completeTakeover')[0] as {
+    messages: { accountId: string; content: Uint8Array<ArrayBuffer> }[];
+  };
+  const managerId = sora.accountId;
+  const content = messages.find((it) => it.accountId === managerId)?.content;
+  if (!content) throw new Error('伝言がない');
+  await aoi.refresh();
+  await rotate(aoi, [sora, umi], [kai]);
+  await sora.refresh();
+  await sora.change({ kind: 'open' });
+  expect(home.keyVersion).toBe(2);
+  const { accountId, name, joinedAt } = removed;
+  server.tamper = (it) => ({
+    ...{ ...it, managerId, term: 2, roster: null },
+    members: [...it.members, { accountId, name, joinedAt, role: 'edit', agentAllowed: false }],
+    handoverMessages: [
+      { ...{ term: 2, managerId, keyVersion: 1, content }, takeover: { roster, keyWrap } },
+    ],
+  });
+  const fresh = await sora.another();
+  await fresh.change({ kind: 'open' });
+  expect(fresh.keysOf(id)?.members ?? []).not.toContain(accountId);
+  expect(fresh.household.keys).not.toBe('open');
+});
+
+it('替えた直後に控えを書けないまま、はじめて開く端末で鍵を開いても、続けられる', async () => {
+  const { server, aoi, sora, umi, home } = await family();
+  await choose(aoi, sora);
+  await waitForTakeover(server, home, sora);
+  server.fail('rewrap');
+  await complete(sora);
+  expect(home.members[1]).toMatchObject({ notes: { term: 1 } });
+  const fresh = await sora.another();
+  expect(fresh.household).toMatchObject({ keys: 'open', role: 'manager' });
+  await rotate(fresh, [umi], [aoi]);
+  expect(fresh.households.state().problem).toBeNull();
+  // 前からの端末は、控えを書き直した後に追いつく
+  await umi.refresh();
+  expect(umi.household.keys).toBe('open');
 });

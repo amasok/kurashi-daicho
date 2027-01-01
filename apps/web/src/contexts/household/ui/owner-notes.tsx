@@ -46,9 +46,26 @@ export function HandoverNote({
 export function ReturnedOwner({
   households,
   blocked,
-  household: { id, returned },
+  household: { id, members, returned },
 }: ScreenProps & { household: Household }) {
   if (!returned) return null;
+  if (members.some(({ isSelf, accountId }) => isSelf && accountId === returned.accountId)) {
+    return (
+      <section className="caution stack">
+        <p>
+          データを前に戻したため、あなたがオーナーに戻り、その後、あなたが選んだ「あとを頼む人」がオーナーを引き継いだ、と届いています。データを戻したことを、運営者に確かめてから続けてください。心当たりがなければ、押さないでください。
+        </p>
+        <ConfirmButton
+          label="確かめたので、続ける"
+          name="データを戻したことを確かめたので、続ける"
+          question="データを戻したことを、運営者に確かめましたか。確かめずに続けると、にせのオーナーから鍵を受け取るおそれがあります。"
+          confirm="続ける"
+          disabled={blocked !== null}
+          action={() => households.trustReturned(id, returned.accountId)}
+        />
+      </section>
+    );
+  }
   // 名札より、確かめたときの名前のほうが確か。この人に、会うか電話で確かめてもらう
   const name = returned.confirmedName ?? returned.name;
   const who = name === null ? '前のオーナー' : namesText([name]);

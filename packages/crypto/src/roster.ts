@@ -8,6 +8,7 @@ import {
   isSameContact,
   type NamedContact,
   requireDistinct,
+  toCount,
   toList,
   toNamedContact,
   toText,
@@ -82,14 +83,14 @@ export async function sealRoster(
   requireDistinct(members);
   requireListed(members, { account: manager.account, publicKey: manager.keyPair.publicKey });
   const content = successor
-    ? encodeWithSuccessor(manager.account, members, successor)
+    ? encodeWithSuccessor(manager.account, members, successor, context)
     : encodeContent({ members: members.map(encodeContact) });
   // 待つ間に元のバッファが変わっても、名簿に入れた公開鍵で印を付ける
   const keyPair = {
     privateKey: manager.keyPair.privateKey,
     publicKey: toExchangePublicKey(manager.keyPair.publicKey),
   };
-  const { members: listed } = toRoster(content);
+  const { members: listed } = toRoster(content, context);
   const digest = await sha256(content);
   const recipients = sealsManager
     ? listed
@@ -119,18 +120,20 @@ export async function openRoster(
     open(rosterSealKey.key, sealAdditionalData(context, recipient), sealed.seal, DIGEST_LENGTH),
   ]);
   if (!equalInConstantTime(await sha256(content), digest)) throw new CryptoError('invalid-input');
-  const roster = toRoster(content);
+  const roster = toRoster(content, context);
   if (!roster.members.some(({ account }) => account === recipient)) {
     throw new CryptoError('invalid-input');
   }
   return roster;
 }
 
-function toRoster(content: Bytes): Roster {
+/** 印は鍵の版に結び付いていない。VK を持つ人が、選んだことの残る名簿を、後の版の VK で包み直すのを断る */
+function toRoster(content: Bytes, { keyVersion }: Pick<RosterContext, 'keyVersion'>): Roster {
   const fields = decodeContent(content);
   const members = toList(fields.members, toNamedContact);
   requireDistinct(members);
   if (fields.successor === undefined) return { members };
+  if (toCount(fields.keyVersion) !== keyVersion) throw new CryptoError('invalid-input');
   const chosen = toText(fields.successor);
   const found = members.find(({ account }) => account === chosen);
   if (found?.name === undefined) throw new CryptoError('invalid-input');
@@ -142,6 +145,7 @@ function encodeWithSuccessor(
   manager: string,
   members: readonly NotedMember[],
   successor: Successor,
+  { keyVersion }: Pick<RosterContext, 'keyVersion'>,
 ): Bytes {
   const listed = members.find((member) => isSameContact(member, successor));
   if (!listed || listed.isInvited || successor.account === manager) {
@@ -157,6 +161,7 @@ function encodeWithSuccessor(
         encodeNamedContact({ ...contact, name: name === undefined ? undefined : shown(name) }),
       ),
       successor: successor.account,
+      keyVersion: toCount(keyVersion),
     });
   const full = encode((name) => name);
   const content = full.length <= MAX_ROSTER_BYTES ? full : encode(shorten);

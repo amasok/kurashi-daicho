@@ -498,6 +498,47 @@ describe('送っている間に、状態が変わる', () => {
   });
 });
 
+describe('メールの送り直しの印', () => {
+  const settings = { APP_ENV: 'development', RESEND_API_KEY: 'k', EMAIL_SENDER: 's@example.com' };
+  const keysOf = (sent: Awaited<ReturnType<typeof setUpFamily>>['sent'], subject: string) =>
+    sent
+      .filter(({ body }) => body.subject === subject)
+      .map(({ headers }) => headers.get('Idempotency-Key'));
+
+  it('別の保管庫で同じ申し出の ID を使っても、送り直しと取り違えさせない', async () => {
+    const { sent, server, owner, heir } = await setUpFamily(3, settings);
+    const body = await newOffer(heir);
+    expect((await sendOffer(heir, body)).status).toBe(204);
+    await owner.browser.get(SHARED);
+    await owner.create();
+    await admit(owner, heir);
+    await choose(owner, [owner, heir], heir);
+    server.time += 1;
+    expect((await sendOffer(heir, { ...(await newOffer(heir)), id: body.id })).status).toBe(204);
+    const keys = keysOf(sent, REQUESTED);
+    expect(keys).toHaveLength(2);
+    expect(keys).not.toContain(null);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('送れたか分からない知らせは、日が変わっても、同じ印で送り直す', async () => {
+    const { server, owner, heir } = await setUpFamily(3, settings);
+    const keys: (string | null)[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const { subject } = await request.json<{ subject: string }>();
+      if (subject === REQUESTED) keys.push(request.headers.get('Idempotency-Key'));
+      return new Response(null, { status: keys.length > 1 ? 200 : 500 });
+    });
+    await offer(heir);
+    await runDaily(server, server.time + DAY);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBeNull();
+    expect(keys[1]).toBe(keys[0]);
+    expect((await hostRow(owner.vault)).takeover_ready_at).not.toBeNull();
+  });
+});
+
 describe('時刻の境', () => {
   const failMail = () =>
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.reject(new Error('down')));

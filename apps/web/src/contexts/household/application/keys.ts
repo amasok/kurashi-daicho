@@ -29,6 +29,7 @@ import {
   distributorOf,
   followHandovers,
   isMovedBack,
+  isTakenAfter,
   membersTold,
   type OwnerChain,
   type Owners,
@@ -135,8 +136,11 @@ export async function openWithOwnKeys(
 ): Promise<OpenedKeys> {
   const { accountId, exchange, notesKey, wrappingKey } = own;
   const returned = returnedOwner(found, before);
-  /** 自分がオーナーに戻った。前の代の自分は端末が覚えているので、聞くまでもない */
-  const isBack = returned?.account === accountId;
+  /**
+   * 自分がオーナーに戻った。前の代の自分は端末が覚えているので、聞くまでもない。続けて引き継がれたというときは、
+   * 前に選んだ人とサーバーが組むと偽れるので、聞く
+   */
+  const isBack = returned?.account === accountId && !isTakenAfter(found, before);
   /** 自分がオーナーとして確かめ直すところ。鍵の版は、戻っていてよい */
   const checks = found.needsCheck && isMovedBack(found, before) && found.managerId === accountId;
   if (!checks) requireNoOlderKey(found, before);
@@ -173,6 +177,13 @@ export async function openWithOwnKeys(
   if (isOldNotes && isMine && !found.needsCheck && !isTold) {
     throw new HouseholdError('key-went-back');
   }
+  // サーバーを本当に前の時点に戻したなら、控えも一緒に戻る。もう譲ったと控えにあれば、戻っていない
+  if (isMine && (stored.managers.at(-1)?.term ?? 0) > manager.term) {
+    throw new HouseholdError('key-went-back');
+  }
+  // 控えを書くまで、鍵は入れ替えられない。断られた前の伝言を、入れ替えた後に出し直されても使わない
+  const told = found.handoverMessages.find(({ term }) => term === manager.term);
+  if (isTold && told?.keyVersion !== found.keyVersion) throw new HouseholdError('owner-changed');
   const listed = isTold ? await membersTold(reader, found, chain) : stored.members;
   const noted = listed && withVanished(found, listed, before);
   const vaultKey = await (keyWrap.kind === 'shared'
@@ -225,8 +236,8 @@ export async function openOnDevice(
   found: StoredHousehold,
   held: HouseholdKeys | undefined,
 ): Promise<HouseholdKeys | null> {
-  // 自分がオーナーに戻ったのなら、聞くまでもない。鍵を開けば、自分の控えで分かる
-  if (returnedOwner(found, held)?.account === accountId) return null;
+  // 自分がオーナーに戻っただけなら、聞くまでもない。鍵を開けば、自分の控えで分かる
+  if (returnedOwner(found, held)?.account === accountId && !isTakenAfter(found, held)) return null;
   let before = held;
   if (held) {
     requireNoOlderKey(found, held);
