@@ -20,7 +20,7 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: 'v0.11.0',
-    date: null,
+    date: '2027-01-01',
     added: [
       'エージェントが変えた内容を、「元に戻す」で前の内容に戻せます。1 つずつでも、まとめてでも戻せます',
     ],
