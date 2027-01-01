@@ -13,7 +13,11 @@ export async function connectAgent(
   page: Page,
   request: APIRequestContext,
   recoveryKey: string,
-  { canDelete = false, shared = [] }: { canDelete?: boolean; shared?: readonly string[] } = {},
+  {
+    canAdd = true,
+    canDelete = false,
+    shared = [],
+  }: { canAdd?: boolean; canDelete?: boolean; shared?: readonly string[] } = {},
 ): Promise<{
   call: Call;
   /** いまの id と version */
@@ -23,6 +27,7 @@ export async function connectAgent(
   await page.getByRole('link', { name: /AI のエージェント/ }).click();
   await press(page, 'エージェントをつなぐ');
   await page.getByLabel('名前').fill(AGENT);
+  if (canAdd) await page.getByRole('checkbox', { name: /追加/ }).check();
   if (canDelete) await page.getByRole('checkbox', { name: /削除/ }).check();
   for (const vault of shared) await page.getByRole('checkbox', { name: vault }).check();
   await press(page, '接続用の文字列を作る');

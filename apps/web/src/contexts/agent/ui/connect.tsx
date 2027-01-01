@@ -42,7 +42,7 @@ export function NewAgentScreen({
       () =>
         agents.draft() ?? {
           name: '',
-          canAdd: true,
+          canAdd: false,
           canDelete: false,
           shared: [],
           idleDays: DEFAULT_AGENT_IDLE_DAYS,
@@ -106,7 +106,7 @@ export function NewAgentScreen({
                 change({ canAdd: checked });
               }}
             >
-              製品と説明書を登録します。登録した内容の書き換えもできます。
+              製品と説明書を登録します。登録した内容の書き換えもできます。「買ったから登録しといて」と頼むなら、付けてください。
             </Permission>
             <Permission
               label="削除"

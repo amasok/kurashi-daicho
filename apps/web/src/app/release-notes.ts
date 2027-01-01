@@ -19,6 +19,14 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: 'v0.13.0',
+    date: null,
+    notes: [
+      'エージェントを新しくつなぐとき、「追加」の許可は、はじめは付いていません。登録も頼むなら、付けてください',
+      'いまつないでいるエージェントの許可は、そのままです',
+    ],
+  },
+  {
     version: 'v0.12.0',
     date: '2027-01-01',
     added: [
