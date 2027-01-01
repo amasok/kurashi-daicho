@@ -103,7 +103,7 @@ export function memberKeyFrom(
   return withShared(recipient, manager, 'recipient', memberKeyFromShared);
 }
 
-/** いまのオーナーが、相手への引き継ぎの伝言を暗号化する鍵 */
+/** オーナーが替わったことの伝言を暗号化する鍵。譲るときはいまのオーナーが、引き継ぐときは選ばれた人が作る */
 export function handoverKeyFor(
   manager: ExchangeKeyPair,
   recipient: ExchangePublicKey,
@@ -111,7 +111,10 @@ export function handoverKeyFor(
   return withShared(manager, recipient, 'sender', handoverKeyFromShared);
 }
 
-/** いまのオーナーから届いた、引き継ぎの伝言を開く鍵。公開鍵は、控えにある確かめたものを渡す */
+/**
+ * オーナーが替わったことの伝言を開く鍵。公開鍵は、譲る伝言なら控えにある前のオーナーのもの、
+ * 引き継ぎの伝言なら前のオーナーの名簿にある、選ばれた人のもの
+ */
 export function handoverKeyFrom(
   manager: ExchangePublicKey,
   recipient: ExchangeKeyPair,

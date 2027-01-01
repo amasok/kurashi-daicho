@@ -569,7 +569,7 @@ describe('段 5-5 の形で、渡したバイト列を待つ間に書き換え�
     const opened = openRoster(key, sealKey, asMember, sealed);
     sealed.roster.fill(0);
     sealed.seal.fill(0);
-    expect(await opened).toEqual([manager, member]);
+    expect(await opened).toEqual({ members: [manager, member] });
   });
 
   it('名簿を作る間に、オーナーの鍵の組の公開鍵を書き換えても、印が付く', async () => {
@@ -589,7 +589,9 @@ describe('段 5-5 の形で、渡したバイト列を待つ間に書き換え�
     const { roster, seals } = await pending;
     const sealKey = await rosterSealKeyFrom(manager.publicKey, pairs.member);
     const sealed = { roster, seal: seals[0]?.seal ?? new Uint8Array() };
-    expect(await openRoster(key, sealKey, asMember, sealed)).toEqual([manager, member]);
+    expect(await openRoster(key, sealKey, asMember, sealed)).toEqual({
+      members: [manager, member],
+    });
   });
 });
 
@@ -629,7 +631,7 @@ describe('名簿と印の使い回し', () => {
     const place = { ...context, recipient: 'account-member' };
     await expect(openRoster(key, newOwnerKey, place, sealed)).rejects.toThrow(FAILED);
     // 前のオーナーの公開鍵で開けば通るので、呼ぶ側が代に合う公開鍵を選ぶ
-    await expect(openRoster(key, sealKey, place, sealed)).resolves.toHaveLength(2);
+    expect((await openRoster(key, sealKey, place, sealed)).members).toHaveLength(2);
   });
 
   it('同じ人がオーナーに戻っても、前の代の名簿と印は、いまの代として出せない', async () => {

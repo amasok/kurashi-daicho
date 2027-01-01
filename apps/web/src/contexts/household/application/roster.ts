@@ -89,7 +89,7 @@ export async function readRoster(
   if (!author || !vault || !roster?.seal) return null;
   const { term, version, content, seal } = roster;
   try {
-    const members = await openRoster(
+    const { members } = await openRoster(
       await recordKeyFromVaultKey(vault.key),
       await rosterSealKeyFrom(author.publicKey, exchange),
       { vault: id, keyVersion, term, version, recipient: accountId },

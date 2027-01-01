@@ -113,5 +113,5 @@ export const SHARED_EXPECTED = {
     role: 'edit',
     expiresAt: EXPIRES_AT,
   },
-  roster: [MANAGER, MEMBER],
+  roster: { members: [MANAGER, MEMBER] },
 };

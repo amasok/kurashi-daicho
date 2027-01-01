@@ -10,7 +10,7 @@ export {
   rememberContact,
   sealContacts,
 } from './contacts.ts';
-export type { Contact, InvitedRole } from './content.ts';
+export type { Contact, InvitedRole, NamedContact } from './content.ts';
 export {
   deriveAgentTokenLookup,
   deriveAuthKey,
@@ -62,7 +62,10 @@ export {
   type HandoverContext,
   type HandoverKey,
   openHandover,
+  openTakeover,
   sealHandover,
+  sealTakeover,
+  type TakeoverProof,
 } from './handover.ts';
 export {
   formatInviteSecret,
@@ -104,10 +107,12 @@ export {
 } from './recovery-key.ts';
 export {
   openRoster,
+  type Roster,
   type RosterContext,
   type RosterSealKey,
   type SealedRoster,
   sealRoster,
+  type Successor,
 } from './roster.ts';
 export {
   type AccountKey,

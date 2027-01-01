@@ -149,6 +149,9 @@ export const SHARED_ROUTES = under(ROOTS.shared, {
   cancelHandover: ['DELETE', '/:vault/handover'],
   acceptHandover: ['POST', '/:vault/handover/accept'],
   completeHandover: ['POST', '/:vault/handover/complete'],
+  chooseSuccessor: ['PUT', '/:vault/successor'],
+  requestTakeover: ['POST', '/:vault/takeover'],
+  completeTakeover: ['POST', '/:vault/takeover/complete'],
 });
 
 /** 1 つ前の画面のために残す。いまの画面は呼ばない */

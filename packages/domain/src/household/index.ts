@@ -12,6 +12,7 @@ export {
   MAX_HOUSEHOLD_MEMBERS,
   MAX_JOINED_HOUSEHOLDS,
   MAX_OWNED_HOUSEHOLDS,
+  TAKEOVER,
 } from './limits.ts';
 export {
   looksLikeWord,

@@ -104,6 +104,9 @@ POST /api/shared/:vault/handover
 DELETE /api/shared/:vault/handover
 POST /api/shared/:vault/handover/accept
 POST /api/shared/:vault/handover/complete
+PUT /api/shared/:vault/successor
+POST /api/shared/:vault/takeover
+POST /api/shared/:vault/takeover/complete
 GET /api/household
 GET /api/reminder
 PUT /api/reminder/subscription

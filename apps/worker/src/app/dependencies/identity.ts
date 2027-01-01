@@ -1,5 +1,6 @@
 import type { SQL } from 'drizzle-orm';
 import { agentsConnected, stopAllAgents } from '../../contexts/agent/infrastructure/token-store.ts';
+import { offerNoticed, startWaiting } from '../../contexts/household/infrastructure/takeovers.ts';
 import type { IdentityDependencies, Mailer } from '../../contexts/identity/application/ports.ts';
 import { accountStore, deviceStore } from '../../contexts/identity/infrastructure/account-store.ts';
 import { allowedPeople } from '../../contexts/identity/infrastructure/allowed-people.ts';
@@ -82,7 +83,7 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(passkeys),
-    notices: noticeStore(DB, limits),
+    notices: noticeStore(DB, limits, { offerNoticed, startWaiting }),
     resets: resetStore(DB),
     keyPairs: keyPairStore(DB),
     now,

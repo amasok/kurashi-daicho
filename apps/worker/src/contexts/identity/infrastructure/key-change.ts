@@ -14,7 +14,7 @@ import { accounts, notices } from './schema.ts';
  */
 export function recordNotice(
   db: DrizzleD1Database,
-  notice: Notice,
+  notice: Omit<Notice, 'accountId'>,
   from: SQL,
   allowed: SQL | undefined,
 ) {

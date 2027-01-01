@@ -9,7 +9,7 @@ import {
 import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import type { OpenSession } from '../../identity/index.ts';
+import type { Notice, OpenSession } from '../../identity/index.ts';
 import type { KeyPair, Outcome, Proven, Refusal } from '../application/ports.ts';
 import { householdCounts, householdMembers } from './schema.ts';
 
@@ -27,6 +27,15 @@ export interface HouseholdAccess {
   readonly sessionWritable: (session: OpenSession, now: number) => SQL;
   /** 無効にも、切り離しにもなっていない */
   readonly accountAttached: (accountId: SQL) => SQL;
+  /** `accountId` の人への知らせを書く文。1 行も選ばなければ、書かない */
+  readonly addNotice: (
+    d1: D1Database,
+    notice: Omit<Notice, 'accountId'>,
+    accountId: SQL,
+    when: SQL,
+  ) => BatchItem<'sqlite'>;
+  /** まだ送れていない知らせを消す文。`ids` は、ID を選ぶ問い合わせ */
+  readonly removeNotices: (d1: D1Database, ids: SQL) => BatchItem<'sqlite'>;
   readonly authKeyMatches: (proven: Pick<Proven, 'session' | 'authKeyHash'>) => SQL;
   /** 鍵の組がまだないか、同じ公開鍵のもの */
   readonly keyPairUsable: (accountId: string, publicKey: string) => SQL;
@@ -133,6 +142,10 @@ export const MAX_EVENTS = 200;
 
 /** 表を読まずに、式の値だけを選ぶとき */
 export const ONE_ROW = sql`(SELECT 1)`;
+
+/** その保管庫の `households` の行 (`host`) が、条件に合うか */
+export const hostIs = (vaultId: SQL, condition: SQL) =>
+  sql`EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = ${vaultId} AND ${condition})`;
 
 /** その人がいま入っている保管庫の数 */
 export const joinedBy = (accountId: string | SQL) =>
@@ -257,6 +270,7 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
  * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。
  * `change` は、権限・名前・エージェントの設定を変えること
  * `handOver` は譲る頼みを出すことで、引き受けて替え、伝言を消すまでの分も入れてある
+ * `takeOver` は引き継ぎを申し出ることで、替えて、前のオーナーを外し、伝言を消すまでの分も入れてある
  */
 export const WEIGHTS = {
   create: 2,
@@ -266,6 +280,8 @@ export const WEIGHTS = {
   approve: 6,
   change: 1,
   handOver: 4,
+  chooseSuccessor: 1,
+  takeOver: 10,
 } as const;
 
 /** UTC の日付 */

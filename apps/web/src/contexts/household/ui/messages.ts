@@ -249,6 +249,10 @@ export function noticeText(notice: Notice): string {
         : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
     case 'handed-over':
       return `オーナーが、${who}に替わりました`;
+    case 'takeover-requested':
+      return `${who}が、オーナーの引き継ぎを申し出ました`;
+    case 'taken-over':
+      return `${who}が、オーナーを引き継ぎました`;
     case 'moved-out':
       return `${who}が${title === null ? '記録' : `「${title}」`}を外へ移しました`;
     case 'agents-changed': {

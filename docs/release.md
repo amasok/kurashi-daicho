@@ -77,6 +77,7 @@ Cloudflare は、出すときに Worker の起動の CPU 時間を測り、1 秒
   - 値段の記録を入れた版 ([assets.md](assets.md) の A-10) より前に戻すと、エージェントがまとめて入れた値段が見えず、前の値段で評価額が出る。値段の記録が、直せないものとして一覧に 1 つ出る。消えないので、もう一度進めると戻る
   - 契約のドルの支払いを入れた版 ([usd-contracts.md](usd-contracts.md)) より前に戻すと、ドルの支払いのある契約は、額が「アプリを新しくすると出ます」になり、直せない。円として出ることはなく、合計には入らない。もう一度進めると戻る
   - 現金・預金を入れた版より前に戻すと、現金・預金の記録が読めず、残高が合計に入らない。直せないだけで消えないので、もう一度進めると戻る。ドルの口座を入れた版 (v0.9.0) より前に戻したときも、ドルの口座だけが同じようになる。円として出ることはなく、円の口座はそのまま使える。MMF を入れた版 (v0.10.0) より前に戻したときは、MMF だけが同じようになる
+  - オーナーの引き継ぎを入れた版 (0025 のマイグレーション) より前に戻すと、その間は、オーナーが開いても、申し出が取りやめにならない。もう一度進める**前に**、下の「引き継ぎの申し出を消す」の SQL を流す。流さないと、続けて使っているオーナーが、知らないうちに替わりうる。選んだことは残る (その間に名簿が書き直されていれば、効かなくなるので、選び直してもらう)。もう引き継いだ保管庫では、前の画面の端末は伝言を開けずに止まり、もう一度進めると続く
   - 前の内容を残す版より前に戻すと、エージェントが変えた項目の「前」が出ない。その間にエージェントが書いた項目の「前」は、もう一度進めても「残っていません」と出る
 - **マイグレーション**: 足す → 新しいほうに切り替える → 古いほうを消す、を別々のリリースに分ける。1 つ前のコードが、新しい表の形でも動くようにする
 - **端末のデータの形**: IndexedDB と暗号文の形式にも、同じ「足す → 切り替える → 消す」を当てる。知らない版に出会ったら、消さずに更新を促す。1 つ前の画面が新しい端末のデータで動くことを CI で確かめる。例外は、送信待ちを足した `torisetsu-library` の版 2。送信待ちを知らない画面に消させないため、1 つ前の画面は、これを開かず、控えなしで動く。送信待ちのファイルを足した版 3 も同じ
@@ -226,14 +227,14 @@ SELECT json_group_array(json_array(vault_id, account_id, ended_at, ended_by))
 FROM household_members WHERE ended_at IS NOT NULL;
 ```
 
-戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが、`check_due`・`agent_access` の列か `household_direct_invites`・`household_handovers` の表がない時点 (0017 より前) に戻したら、先にマイグレーションを流す。
+戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが、`successor_id` の列がない時点 (0025 より前) に戻したら、先にマイグレーションを流す。
 
 ```sql
 UPDATE household_members SET ended_at = gone.value ->> 2, ended_by = gone.value ->> 3
   FROM json_each('<控え>') AS gone
   WHERE vault_id = gone.value ->> 0 AND account_id = gone.value ->> 1 AND household_members.ended_at IS NULL;
-UPDATE households SET manager_id = NULL
-  WHERE NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = households.vault_id AND m.account_id = households.manager_id AND m.ended_at IS NULL);
+UPDATE households SET manager_id = NULL, successor_id = NULL
+  WHERE manager_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = households.vault_id AND m.account_id = households.manager_id AND m.ended_at IS NULL);
 DELETE FROM vaults
   WHERE kind = 'household' AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = vaults.id AND m.ended_at IS NULL);
 UPDATE households SET ended_at = unixepoch() * 1000
@@ -255,7 +256,9 @@ UPDATE storage_usage SET file_bytes = (SELECT coalesce(sum(bytes), 0) FROM files
   WHERE scope <> 'all';
 UPDATE household_members SET agent_allowed = 0;
 UPDATE households SET check_due = manager_id IS NOT NULL, rotation_due = 1, version_floor = <世代> * 1000,
-  handover_id = NULL, handover_to = NULL, handover_expires_at = NULL, handover_accepted_at = NULL
+  handover_id = NULL, handover_to = NULL, handover_expires_at = NULL, handover_accepted_at = NULL,
+  successor_id = CASE WHEN manager_id IS NULL AND EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = households.vault_id AND m.account_id = households.successor_id AND m.ended_at IS NULL) THEN successor_id END,
+  takeover_id = NULL, takeover_at = NULL, takeover_ready_at = NULL
   WHERE ended_at IS NULL;
 ```
 
@@ -264,8 +267,18 @@ UPDATE households SET check_due = manager_id IS NOT NULL, rotation_due = 1, vers
 - 戻した時点より後に参加した人は、招き直す。戻した時点より後に配った招待のリンクは、使わないように伝える。名前の招待も消えるので、招き直してもらう
 - 権限も戻る。オーナーに、残す人の権限を見てもらう
 - オーナーを譲る前の時点に戻したら、前のオーナーがオーナーに戻る (上の SQL で、戻す前に抜けていた人は戻らない)。譲ったことを見た端末には「データを前に戻したため、オーナーが○○さんに戻りました」と出て、押してもらうまで新しい鍵を受け取らない。前のオーナーには、確かめ直しが済んだら、もう一度譲ってもらう。頼んでいる途中の譲渡は消えるので、頼み直してもらう。前のオーナーがアカウントをもう使えなければ、その保管庫の `manager_id` を NULL、`check_due` を 0 にして「オーナーのいない保管庫」にする
+- 「あとを頼む人」と、引き継ぎの申し出も消える。オーナーに、確かめ直しが済んだら選び直してもらう。戻した先でもうオーナーがいなかった保管庫だけは、選び直せる人がいないので、選ばれていた人を残す。その人は、もう一度申し出られる
 - 譲った後に前のオーナーが外されていた保管庫を、譲る前の時点に戻すと、オーナーのいない保管庫になり、鍵の版も戻るので、残った人の端末の同期は止まったままになる。書き出して、新しい保管庫を作り直すように伝える
 - 番号の下限を世代から決めるのは、戻す前に使った番号に、別の鍵ができないようにするため。世代は、戻すたびに必ず増やす
+
+## 引き継ぎの申し出を消す
+
+オーナーの引き継ぎ ([takeover.md](takeover.md)) を入れた版より前のコードに戻していたとき、もう一度進める前に流す。まだ送れていない、申し出の知らせも消す。申し出ていた人には、もう一度申し出てもらう。
+
+```sql
+DELETE FROM notices WHERE kind = 'takeover-requested';
+UPDATE households SET takeover_id = NULL, takeover_at = NULL, takeover_ready_at = NULL WHERE takeover_at IS NOT NULL;
+```
 
 ## 名前とアドレス
 

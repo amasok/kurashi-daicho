@@ -28,7 +28,7 @@ export const notesSchema = sealed(4096);
 export const contactsSchema = sealed(16 * 1024);
 /** 名前の招待の中身 */
 export const directInviteContentSchema = sealed(1024);
-/** 名簿。8 人分 */
+/** 名簿。8 人分。あとを頼む人を選んでいれば、名前も */
 export const rosterContentSchema = sealed(2048);
 
 /** 新しいオーナーを伝える伝言。新しいオーナーへの分には、8 人分の公開鍵が入る */
@@ -58,9 +58,14 @@ export const newRosterSchema = z
   .strictObject({
     version: versionSchema,
     content: rosterContentSchema,
-    /** オーナーのほかの全員の印 */
+    /** オーナーのほかの全員の印。あとを頼む人を選んでいる間は、オーナーの分も */
     seals: z
       .array(z.strictObject({ accountId: idSchema, seal: wrappedKeySchema }))
-      .max(MAX_HOUSEHOLD_MEMBERS - 1),
+      .max(MAX_HOUSEHOLD_MEMBERS),
+    /** 名簿に書いた、あとを頼む人。なければ、選んだことが消える。1 つ前の画面は送らない */
+    successor: idSchema.optional(),
   })
-  .refine(({ seals }) => new Set(seals.map(({ accountId }) => accountId)).size === seals.length);
+  .refine(({ seals }) => new Set(seals.map(({ accountId }) => accountId)).size === seals.length)
+  .refine(
+    ({ seals, successor }) => successor !== undefined || seals.length < MAX_HOUSEHOLD_MEMBERS,
+  );

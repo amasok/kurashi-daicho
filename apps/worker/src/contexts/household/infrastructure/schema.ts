@@ -21,6 +21,11 @@ export const households = sqliteTable('households', {
   handoverTo: text('handover_to'),
   handoverExpiresAt: integer('handover_expires_at'),
   handoverAcceptedAt: integer('handover_accepted_at'),
+  /** あとを頼む人 */
+  successorId: text('successor_id'),
+  takeoverId: text('takeover_id'),
+  takeoverAt: integer('takeover_at'),
+  takeoverReadyAt: integer('takeover_ready_at'),
 });
 
 export const householdMembers = sqliteTable(
@@ -97,6 +102,9 @@ export const householdHandovers = sqliteTable(
     managerId: text('manager_id').notNull(),
     keyVersion: integer('key_version').notNull(),
     content: text().notNull(),
+    /** 引き継いだときだけ */
+    roster: text(),
+    keyWrap: text('key_wrap'),
   },
   (table) => [primaryKey({ columns: [table.vaultId, table.accountId, table.term] })],
 );

@@ -79,7 +79,7 @@ export const sharedPage = {
     const [first] = seals;
     if (!first) throw new Error('印がない');
     const receiving = await directInviteKeyFrom(manager.publicKey, member);
-    const members = await openRoster(
+    const { members } = await openRoster(
       recordKey,
       await rosterSealKeyFrom(manager.publicKey, member),
       { ...rosterContext, recipient: 'account-member' },

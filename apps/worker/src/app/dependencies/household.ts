@@ -6,6 +6,7 @@ import { handoverStore } from '../../contexts/household/infrastructure/handover-
 import { householdStore } from '../../contexts/household/infrastructure/household-store.ts';
 import { inviteStore } from '../../contexts/household/infrastructure/invite-store.ts';
 import { memberStore } from '../../contexts/household/infrastructure/member-store.ts';
+import { takeoverStore } from '../../contexts/household/infrastructure/takeover-store.ts';
 import { tokensOf } from '../../contexts/agent/infrastructure/token-store.ts';
 import {
   accountAttached,
@@ -14,6 +15,7 @@ import {
   sessionConditions,
 } from '../../contexts/identity/infrastructure/account-conditions.ts';
 import { addKeyPair, keyPairUsable } from '../../contexts/identity/infrastructure/key-pairs.ts';
+import { addNotice, removeNotices } from '../../contexts/identity/infrastructure/notice-store.ts';
 import { latestChange, productsIn } from '../../contexts/library/infrastructure/conditions.ts';
 import {
   hasLiveProducts,
@@ -59,6 +61,8 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     authKeyMatches,
     keyPairUsable,
     addKeyPair,
+    addNotice,
+    removeNotices,
     vaultExists,
     keyVersionOf,
     keyWrapOf,
@@ -80,6 +84,7 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     invites: inviteStore(env.DB, access, { weightPerDay }),
     directInvites: directInviteStore(env.DB, access, { weightPerDay }),
     handovers: handoverStore(env.DB, access, { weightPerDay }),
+    takeovers: takeoverStore(env.DB, access, { weightPerDay }),
     agents: agentSettingStore(env.DB, access, { weightPerDay }),
     enabled,
     now,
