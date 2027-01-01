@@ -982,6 +982,240 @@
   }
 }
 
+/* 資産の推移。色は種類に 1 つで、しぼっても変えない。並びの隣どうしは、色の見え方が違っても見分けられる */
+.trend-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  list-style: none;
+}
+
+.trend-key li,
+.trend-rows dt {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+:is(.trend-key, .trend-rows) .trend-part {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.trend-part[data-type='stock-jp'] {
+  background: #257de0;
+}
+
+.trend-part[data-type='stock-foreign'] {
+  background: #f47230;
+}
+
+.trend-part[data-type='etf'] {
+  background: #00b894;
+}
+
+.trend-part[data-type='fund'] {
+  background: #f2a600;
+}
+
+.trend-part[data-type='bond'] {
+  background: #ee7fac;
+}
+
+.trend-part[data-type='gold'] {
+  background: #008a17;
+}
+
+.trend-part[data-type='crypto'] {
+  background: #6a4ce2;
+}
+
+/* 値動きの小さいものは、灰色と斜線にする */
+.trend-part[data-type='mmf'] {
+  background: repeating-linear-gradient(135deg, var(--quiet) 0 2px, var(--line) 2px 5px);
+}
+
+.trend-part[data-type='cash'] {
+  background: #9aa3c0;
+}
+
+.trend-part[data-type='other'] {
+  background: #55585f;
+}
+
+.trend-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+}
+
+.trend-ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 200px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--quiet);
+}
+
+/* 幅は、いちばん長い文字で決める。置く所は `bottom` で決める */
+.trend-ticks > span {
+  position: relative;
+  height: 0;
+  line-height: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.trend-grid {
+  position: absolute;
+  inset: 10px 0 auto;
+  height: 200px;
+}
+
+.trend-grid > span {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.trend-bars {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.trend-bars > button {
+  position: relative;
+  min-width: 0;
+  padding: 10px 0 4px;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.trend-bars > button:hover {
+  background: var(--wash);
+}
+
+.trend-bars > button[aria-pressed='true'] {
+  background: var(--wash);
+  box-shadow: inset 0 -3px 0 var(--ink);
+}
+
+.trend-plot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 200px;
+  border-bottom: 1px solid var(--quiet);
+}
+
+.trend-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: calc(100% - 8px);
+  max-width: 24px;
+  min-height: 2px;
+  overflow: clip;
+  border-radius: 4px 4px 0 0;
+}
+
+.trend-stack > .trend-part {
+  flex: 0 1 0;
+  min-height: 1px;
+}
+
+.trend-line {
+  height: 3px;
+  background: var(--ink);
+}
+
+.trend-key .trend-line {
+  width: 18px;
+}
+
+.trend-plot > .trend-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  margin-bottom: -1px;
+  outline: 1px solid var(--paper);
+}
+
+.trend-bars small {
+  display: block;
+  height: 16px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.trend-pages {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.trend-month {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 2px solid var(--ink);
+}
+
+.trend-month h2 {
+  font-size: 14px;
+}
+
+.trend-value {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+
+.trend-month ul {
+  padding-left: 20px;
+  margin: 0;
+}
+
+.trend-rows {
+  margin: 0;
+}
+
+.trend-rows > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.trend-rows > div[data-main='true'] {
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.trend-rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 /* 「今月のまとめ」の、月を移るところ */
 .month-switch {
   display: flex;

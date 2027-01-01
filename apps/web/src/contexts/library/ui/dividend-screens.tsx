@@ -97,7 +97,7 @@ export function useDividendRows({
   };
 }
 
-function Frame({
+export function Frame({
   title,
   library,
   state,

@@ -117,6 +117,8 @@ const SCREENS = {
   'high-dividends': form('/money/high-dividends', {}),
   /** 積立と再投資の設定の一覧 */
   plans: view('/money/plans', {}),
+  /** 資産の合計の、月ごとの移り変わり */
+  trend: view('/money/trend', {}),
   /** 1 か月のまとめ。`month` がなければ、いまの月 */
   month: view('/money/month/:month', { month: optional(MONTH) }),
   deleted: view('/settings/deleted', {}),
@@ -200,6 +202,7 @@ const MONEY_SCREENS = [
   'yields',
   'high-dividends',
   'plans',
+  'trend',
   'month',
 ] as const;
 export type MoneyScreen = (typeof MONEY_SCREENS)[number];
@@ -253,6 +256,7 @@ export const DIVIDENDS_PATH = pathTo('dividends', {});
 export const YIELDS_PATH = pathTo('yields', {});
 export const HIGH_DIVIDENDS_PATH = pathTo('high-dividends', {});
 export const PLANS_PATH = pathTo('plans', {});
+export const TREND_PATH = pathTo('trend', {});
 /** @param month `2027-02` の形。なければ、いまの月 */
 export const monthPath = (month?: string): string => pathTo('month', { month });
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */

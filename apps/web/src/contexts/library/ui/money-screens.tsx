@@ -8,6 +8,7 @@ import type { MoneyScreen, Routes } from './navigation.ts';
 import { MonthScreen } from './month.tsx';
 import { PlanListScreen } from './plan-list.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
+import { TrendScreen } from './trend.tsx';
 
 export { MoneyPane } from './money.tsx';
 
@@ -32,6 +33,9 @@ const SCREENS: Drawings<MoneyScreen, Given> = {
   ),
   plans: (_route, { screen, today, search }) => (
     <PlanListScreen {...screen} key="plans" today={today} search={search} />
+  ),
+  trend: (_route, { screen, today, search }) => (
+    <TrendScreen {...screen} key="trend" today={today} search={search} />
   ),
   month: ({ month }, { screen, today, search }) => (
     <MonthScreen {...screen} key="month" month={month} today={today} search={search} />

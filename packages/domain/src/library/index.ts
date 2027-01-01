@@ -33,6 +33,7 @@ export {
   addDays,
   addMonths,
   type CalendarDate,
+  calendarMonthsBetween,
   dateInJapan,
   daysBetween,
   lastDayOfPeriod,
@@ -293,6 +294,7 @@ export {
   type TradeRow,
   tradeRows,
 } from './holding.ts';
+export { type LotOnDay, lotOnDay, quoteOnDay, tradedYen } from './holding-on-day.ts';
 export {
   addTrade,
   isTraded,

@@ -72,6 +72,19 @@ const READERS: Readonly<Record<string, (product: Product) => unknown>> = {
       ];
     });
   },
+  onDay: (p) => {
+    const historyOf = library.historiesIn(p);
+    return library.heldLots(p).map((lot) =>
+      [date('2020-02-29'), date('2025-12-31'), today].map((on) => {
+        const then = library.lotOnDay(p, lot, on, historyOf);
+        return [
+          typeof then !== 'string' &&
+            library.lotFigures(p, then, library.quoteOnDay(p, on)?.price, 15_000),
+          library.tradedYen(p, lot.start, on, today, historyOf),
+        ];
+      }),
+    );
+  },
   rounds: (p) => [
     library.blocksOf(p, library.dueRounds(p, today)),
     library.pastDates(p, today),
