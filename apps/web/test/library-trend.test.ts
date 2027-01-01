@@ -1,4 +1,5 @@
 // 資産の合計の推移 (docs/assets.md の「推移」)。中身もレートも架空のもので、額は手で計算した
+import { splitLot } from '@torisetsu/domain/library';
 import type { Asset, CalendarDate, Lot, Product, Quote, Trade } from '@torisetsu/domain/library';
 import type { UsdRate } from '@torisetsu/domain/rates';
 import { describe, expect, it } from 'vitest';
@@ -93,7 +94,7 @@ describe('月の区切り', () => {
   it('記録が今月だけか、1 つもなければ 1 か月', () => {
     expect(trendIn(since('2026-06-01')).count).toBe(1);
     expect(trendIn([]).count).toBe(1);
-    expect(monthsOf([])).toMatchObject([{ on: TODAY, value: undefined }]);
+    expect(monthsOf([])).toMatchObject([{ on: TODAY, value: 0 }]);
   });
 });
 
@@ -245,7 +246,7 @@ describe('正直に出す', () => {
     });
   });
 
-  it('実際の数に合わせた前の数と、まとめた売買の途中の数は、いまの数で埋めない', () => {
+  it('実際の数に合わせた前の数は、いまの数で埋めない', () => {
     const adjusted = entry({
       lots: [lot({ cost: 10, boughtOn: day('2026-03-01') })],
       trades: [trade('2026-05-10', 'adjust', 120)],
@@ -318,6 +319,50 @@ describe('手放したものと消したもの', () => {
     });
   });
 
+  // 4/10 に 15 円で全部売り、それから手放したことにした
+  const soldOut = (on: string, disposal?: Product['disposal']) => [
+    entry({
+      ...{ ...part, trades: [trade('2026-04-10', 'sell', 100, { price: 15 })] },
+      ...{ disposedOn: day(on), ...(disposal && { disposal }) },
+    }),
+    entry({ balances: balances(['2026-03-01', 1]) }, { type: 'cash' }),
+  ];
+  it.each([
+    ['2026-04-20', { how: 'sold', amount: 1500 }],
+    ['2026-05-20', { how: 'sold', amount: 1500 }],
+    ['2026-04-20', undefined],
+  ])('売り切った後に手放しても (%s、%o)、売った額を 2 度数えない', (on, disposal) => {
+    const months = monthsOf(soldOut(on, disposal));
+    expect(at(months, '2026-04-30').change).toEqual({
+      ...{ amount: -1200, traded: -1500, moved: 300, other: 0 },
+    });
+    expect(at(months, '2026-05-31').change).toEqual({ amount: 0, traded: 0, moved: 0, other: 0 });
+  });
+
+  it('残高で持つものは、残っていた残高だけが減り、手放した後の残高は数えない', () => {
+    const account = entry(
+      {
+        balances: balances(['2026-03-01', 1000], ['2026-04-10', 400], ['2026-05-02', 0]),
+        ...{ disposedOn: day('2026-04-20'), disposal: { how: 'sold', amount: 1000 } },
+      },
+      { type: 'mmf' },
+    );
+    const kept = entry({ balances: balances(['2026-03-01', 1]) }, { type: 'cash' });
+    const months = monthsOf([account, kept]);
+    expect(at(months, '2026-04-30').change).toEqual({
+      ...{ amount: -1000, traded: -1000, moved: 0, other: 0 },
+    });
+    expect(at(months, '2026-05-31').change).toMatchObject({ traded: 0, moved: 0 });
+  });
+
+  it('先の日付で手放したものも、今日の差に、売った額が入る', () => {
+    const sold = entry({
+      ...{ ...part, disposedOn: day('2026-06-20') },
+      disposal: { how: 'sold', amount: 1500 },
+    });
+    expect(at(monthsOf([sold]), TODAY).change).toMatchObject({ traded: -1500, moved: 300 });
+  });
+
   it('額が分からないか、譲ったものは、どちらとも言えない分にする', () => {
     const given = entry({ ...part, disposedOn: day('2026-04-10'), disposal: { how: 'given' } });
     const kept = entry({ balances: balances(['2026-03-01', 1]) }, { type: 'cash' });
@@ -341,6 +386,28 @@ describe('手放したものと消したもの', () => {
   });
 });
 
+it('何も持っていなかった間は 0 円で、その前へもさかのぼれる', () => {
+  const entries = [
+    entry({
+      lots: [lot({ cost: 10, boughtOn: day('2022-01-05') })],
+      trades: [trade('2022-03-10', 'sell', 100, { price: 15 })],
+      quotes: quotes(['2022-01-05', 12]),
+    }),
+    entry({
+      lots: [lot({ quantity: 10, cost: 11, boughtOn: day('2026-06-10') })],
+      quotes: quotes(['2026-06-10', 11]),
+    }),
+  ];
+  const trend = trendIn(entries);
+  expect(trend).toMatchObject({ count: 54, since: '2022-01-05' });
+  const empty = trendMonths(trend, 1);
+  expect(empty.map(({ value }) => value)).toEqual(Array.from({ length: 12 }, () => 0));
+  const first = trendMonths(trend, 4);
+  expect(first.map(({ value }) => value).slice(0, 3)).toEqual([1200, 1200, 0]);
+  expect(at(first, '2022-03-31').change).toMatchObject({ traded: -1500, moved: 300 });
+  expect(at(monthsOf(entries), TODAY).change).toMatchObject({ amount: 110, traded: 110 });
+});
+
 describe('しぼる', () => {
   const part = {
     lots: [
@@ -356,6 +423,39 @@ describe('しぼる', () => {
       100, 100, 100,
     ]);
     expect(monthsOf([two]).map(({ value }) => value)).toEqual([1100, 1100, 1100]);
+  });
+
+  it('精錬分割した片方だけにしぼると、移した分を値動きにしない', () => {
+    const bought = entry(
+      {
+        lots: [
+          lot({
+            quantity: 1,
+            weight: 500,
+            cost: 8000,
+            boughtOn: day('2026-03-01'),
+            account: '自宅',
+          }),
+        ],
+        // 売買のある持ち分だけが、分割に出した分を記録に残す
+        trades: [trade('2026-03-02', 'buy', 1, { price: 8000, weight: 500 })],
+        quotes: quotes(['2026-03-01', 10_000]),
+      },
+      { type: 'gold' },
+    );
+    const split = splitLot(
+      bought.product,
+      { id: LOT, on: day('2026-05-10'), count: 1, weight: 100, into: 5 },
+      1,
+    );
+    if (typeof split === 'string') throw new Error(split);
+    const lots = split.lots?.map((each) => (each.split ? { ...each, account: '貸金庫' } : each));
+    const gold = { ...bought, product: { ...split, ...(lots && { lots }) } };
+    const inMay = (account?: string) =>
+      at(monthsOf([gold], { filter: account ? { account: [account] } : {} }), '2026-05-31').change;
+    expect(inMay()).toEqual({ amount: 0, traded: 0, moved: 0, other: 0 });
+    expect(inMay('自宅')).toMatchObject({ amount: -5_000_000, moved: 0, other: -5_000_000 });
+    expect(inMay('貸金庫')).toMatchObject({ amount: 5_000_000, moved: 0, other: 5_000_000 });
   });
 
   it('一部にしぼると、手放した額は銘柄に 1 つなので、分けない', () => {

@@ -157,7 +157,7 @@ test('月の棒を押すと額と差が出る。さかのぼり、しぼり、�
   await page.clock.setFixedTime(new Date('2027-02-01T00:01:00+09:00'));
   await page.reload();
   await expect(shown).toContainText('今日（2027年2月1日）');
-  await expect(bar('2027年1月')).toHaveAttribute('aria-label', '2027年1月 210,000円');
+  await expect(bar('2027年1月')).toHaveAttribute('aria-label', /^2027年1月 210,000円/);
 
   // 隠すと、棒も表も出ない
   await button(page, '戻る').click();

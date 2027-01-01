@@ -13,7 +13,7 @@ import { isDollar } from './currency.ts';
 import { without } from './entries.ts';
 import { type HeldLot, heldLot, historiesIn, lotFigures, quantityOn } from './holding.ts';
 import type { Lot, NewerProduct, Product, Quote, StockSplit } from './product.ts';
-import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
+import { SPLIT_ORIGIN, splitSourceOf, splitTradeId } from './split-source.ts';
 import { splitPriceDay } from './stock-split.ts';
 
 // 前の日の終わりに持っていた数・取得額・値段と、その間の売り買い (docs/assets.md の「推移」)。
@@ -105,6 +105,7 @@ export function quoteOnDay(
  * `after` より後、`until` までに、買った額から売った額を引いた円。ドル建ては、それぞれの日のレートで円にする。
  * 精錬分割で、ほかの持ち分へ移した分は入れない
  * @param until なければ、記録にある終わりまで
+ * @param isCounted 一緒に数える持ち分か。精錬分割で移した相手を数えないなら、移した額は分からない
  * @returns 値段やレートのない売り買いか、実際の数に合わせたものがあれば undefined
  */
 export function tradedYen(
@@ -113,14 +114,20 @@ export function tradedYen(
   after: CalendarDate,
   until: CalendarDate | undefined,
   historyOf: Histories,
+  isCounted: (lotId: string) => boolean = () => true,
 ): number | undefined {
-  const { asset } = product;
+  const { asset, lots = [] } = product;
   const isIn = (on: CalendarDate) => on > after && (until === undefined || on <= until);
   const per = perOf(asset);
   const weight = isGold(asset) ? lot.weight : 1;
   if (!isHolding(per) || !isBarWeight(weight)) return undefined;
+  const isReceived = lot.split !== undefined && hasSource(product, lot);
+  if (isReceived && isIn(lot.split.on)) {
+    const source = splitSourceOf(product, lot.id);
+    if (!source || !isCounted(source.lotId)) return undefined;
+  }
   let total = 0;
-  if (lot.boughtOn !== undefined && isIn(lot.boughtOn) && !(lot.split && hasSource(product, lot))) {
+  if (lot.boughtOn !== undefined && isIn(lot.boughtOn) && !isReceived) {
     const { cost } = lotFigures(product, heldLot(untraded(product), lot), undefined);
     if (cost === undefined) return undefined;
     total += cost;
@@ -135,7 +142,11 @@ export function tradedYen(
       if (before !== quantity) return undefined;
       continue;
     }
-    if ('trade' in step.item && step.item.trade.from === SPLIT_ORIGIN) continue;
+    if ('trade' in step.item && step.item.trade.from === SPLIT_ORIGIN) {
+      const { id } = step.item.trade;
+      if (lots.some((each) => splitTradeId(each.id) === id && isCounted(each.id))) continue;
+      return undefined;
+    }
     const amount = isDollar(asset) ? step.yen : step.amount;
     if (amount === undefined) return undefined;
     const yen = roundedYen(

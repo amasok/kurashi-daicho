@@ -145,7 +145,8 @@ it('今日の棒は、「お金」のいまの合計と、いつも同じ', asyn
       const { total } = listAssets(entries, chosen, TODAY, false, RATES);
       const month = last(allMonths(entries, chosen));
       expect(month.on).toBe(TODAY);
-      expect(month.value).toBe(total.value);
+      // 何も持っていなければ、合計はなく、棒は 0 円
+      expect(month.value).toBe(total.value ?? (total.unvalued > 0 ? undefined : 0));
       expect(month.invested).toBe(total.gain && (total.value ?? 0) - total.gain.amount);
       const { price: priceless, balance, quantity, rate } = month.missing;
       expect(priceless + balance + quantity + rate).toBe(total.unvalued);
@@ -185,7 +186,7 @@ it('後で売り買いしても分割しても、前の月の額は、その日�
           entries.map((entry) => asOf(entry, on)),
           ...([[], on, false, RATES] as const),
         ).total;
-        expect([on, value]).toEqual([on, then.value]);
+        expect([on, value]).toEqual([on, then.value ?? (then.unvalued > 0 ? undefined : 0)]);
         expect([on, invested]).toEqual([
           ...[on, then.gain && (then.value ?? 0) - then.gain.amount],
         ]);

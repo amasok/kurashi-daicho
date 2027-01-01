@@ -83,12 +83,19 @@ interface Source {
   readonly pointOn: (on: CalendarDate) => Point | undefined;
   /** `after` より後に、買った額から売った額を引いた円。分からなければ undefined */
   readonly tradedIn: (after: CalendarDate, until: CalendarDate) => number | undefined;
+  /**
+   * 手放した月の、`tradedIn` にあたる額。`left` は、手放した日にまだ持っていたので、手放した額と合わせて決める。
+   * 手放す前に売り切っていれば、手放した額は、もう売買に入っている
+   */
+  readonly partedIn: (after: CalendarDate, disposedOn: CalendarDate) => number | undefined | 'left';
   /** 額が出せる、いちばん古い日。なければ undefined */
   readonly since: CalendarDate | undefined;
 }
 
 export interface Trend {
   readonly today: CalendarDate;
+  /** 額の出せる、いちばん古い日。1 つもなければ undefined */
+  readonly since: CalendarDate | undefined;
   /** 額の出せる月の数。今月も入れる */
   readonly count: number;
   readonly groups: readonly (readonly Source[])[];
@@ -120,7 +127,7 @@ export interface TrendType {
 export interface TrendMonth {
   /** 月の終わりの日。今月は今日 */
   readonly on: CalendarDate;
-  /** 評価額の合計。1 つも求められなければ undefined */
+  /** 評価額の合計。何も持っていなければ 0。持っているのに、1 つも求められなければ undefined */
   readonly value: number | undefined;
   /**
    * 入れたお金。評価額から、差の分かる持ち分の「取得額との差」を引いたもの。取得額のないものと分からないものは、
@@ -207,6 +214,15 @@ function accountSource(
 ): Source {
   const { product } = entry;
   const balanceOn = onceADay((on) => latestBalance(product, on));
+  /** 残高の増減を、`on` のレートで円にする */
+  const changeIn = (from: number | undefined, to: number | undefined, on: CalendarDate) => {
+    if (from === undefined || to === undefined) return undefined;
+    const difference = balanceDifference(to, from);
+    if (!isDollar(product.asset)) return difference;
+    const sen = (on === today ? latestRate(rates, on) : rateOn(rates, on))?.sen;
+    const yen = dollarAmountInYen(Math.abs(difference), sen);
+    return yen === undefined || difference >= 0 ? yen : -yen;
+  };
   return {
     ...{ entry, isAccount: true },
     pointOn: (on) =>
@@ -217,15 +233,9 @@ function accountSource(
         balanceFigures(product, on, rates, rateOn(rates, on)?.sen),
         balanceOn(on)?.on,
       ),
-    tradedIn: (after, until) => {
-      const [from, to] = [balanceOn(after)?.amount, balanceOn(until)?.amount];
-      if (from === undefined || to === undefined) return undefined;
-      const difference = balanceDifference(to, from);
-      if (!isDollar(product.asset)) return difference;
-      const sen = (until === today ? latestRate(rates, until) : rateOn(rates, until))?.sen;
-      const yen = dollarAmountInYen(Math.abs(difference), sen);
-      return yen === undefined || difference >= 0 ? yen : -yen;
-    },
+    tradedIn: (after, until) => changeIn(balanceOn(after)?.amount, balanceOn(until)?.amount, until),
+    // 残った額は、どこへ移しても、残高が減った分とみなす
+    partedIn: (after, disposedOn) => changeIn(balanceOn(after)?.amount, 0, disposedOn),
     since: balancesOf(product, today).at(0)?.on,
   };
 }
@@ -240,11 +250,12 @@ function lotSource(
     readonly historyOf: ReturnType<typeof historiesIn>;
     readonly quoteOn: (on: CalendarDate) => Quote | undefined;
     readonly firstQuote: CalendarDate | undefined;
+    readonly isCounted: (lotId: string) => boolean;
   },
 ): Source {
   const { product, by } = counted;
   const { start } = held;
-  const { historyOf, quoteOn, firstQuote } = shared;
+  const { historyOf, quoteOn, firstQuote, isCounted } = shared;
   const isPar = isAtPar(product.asset);
   const isUndated = start.boughtOn === undefined;
   const isEstimated =
@@ -256,6 +267,11 @@ function lotSource(
     ].some((item) => by.get(item) === 'now');
   // 値段が動かないので、値段からは、いつから持っていたかの手がかりが得られない
   const firstKnown = isPar ? (start.boughtOn ?? historyOf(start).steps[0]?.step.on) : undefined;
+  const tradedIn = (after: CalendarDate, until: CalendarDate) =>
+    tradedYen(
+      ...([product, start, after, until === today ? undefined : until, historyOf] as const),
+      isCounted,
+    );
   return {
     ...{ entry, isAccount: false },
     pointOn: (on) => {
@@ -270,8 +286,11 @@ function lotSource(
       const figures = lotFigures(product, lot, price, rateOn(rates, on)?.sen);
       return pointOf(entry, on, lot.quantity, figures, quote?.on, { isUndated, isEstimated });
     },
-    tradedIn: (after, until) =>
-      tradedYen(product, start, after, until === today ? undefined : until, historyOf),
+    tradedIn,
+    partedIn: (after, disposedOn) =>
+      lotOnDay(product, held, disposedOn, historyOf) === 'none'
+        ? tradedIn(after, disposedOn)
+        : 'left',
     since: isPar
       ? firstKnown
       : firstQuote && start.boughtOn && start.boughtOn > firstQuote
@@ -305,17 +324,27 @@ export function trendOf(
       const all = keepsBalance(product.asset) ? lotsIn(product) : heldLots(counted.product);
       const kept = all.filter((lot) => isOneOf(chosen, lot) && keeps(product, lot));
       if (kept.length === all.length) whole.add(entry);
+      const ids = new Set(kept.map(({ id }) => id));
       const shared = {
+        isCounted: (lotId: string) => ids.has(lotId),
         historyOf: historiesIn(counted.product),
         quoteOn: onceADay((on) => quoteOnDay(product, on)),
         firstQuote: quotesOf(product, today).at(0)?.on,
       };
       const row = rows.get(entry);
+      /** 細工した記録では、同じ ID の持ち分が 2 つあることがある */
+      const taken = new Set<number>();
       return kept.map((held) => {
         const source = keepsBalance(product.asset)
           ? accountSource(entry, today, rates)
           : lotSource(entry, held, counted, today, rates, shared);
-        const index = row?.lots.findIndex(({ id }) => id === held.id) ?? -1;
+        const index = isEmptied(held)
+          ? -1
+          : (row?.lots.findIndex(
+              ({ id, quantity }, at) =>
+                id === held.id && quantity === held.quantity && !taken.has(at),
+            ) ?? -1);
+        taken.add(index);
         const [lot, figures] = [row?.lots[index], row?.figures[index]];
         if (lot && figures && !isEmptied(lot)) {
           const used = keepsBalance(product.asset)
@@ -339,6 +368,7 @@ export function trendOf(
   return {
     ...{ today, groups, now, whole },
     hasDollars: groups.flat().some(({ entry }) => isInDollars(entry)),
+    since,
     count: since === undefined || since > today ? 1 : calendarMonthsBetween(since, today) + 1,
   };
 }
@@ -385,12 +415,17 @@ function monthFrom(
   after: CalendarDate,
 ): TrendMonth {
   const all = [...points.values()];
-  const { value, gain } = assetTotal(all.map(({ figures }) => figures));
+  const { value = all.length === 0 ? 0 : undefined, gain } = assetTotal(
+    all.map(({ figures }) => figures),
+  );
   const valued = [...points].filter(([, { gap }]) => gap === undefined);
   const count = (isCounted: (point: Point, source: Source) => boolean) =>
     valued.filter(([source, point]) => isCounted(point, source)).length;
   const gaps = (name: Gap) => all.filter(({ gap }) => gap === name).length;
-  const hasBefore = [...before.values()].some(({ gap }) => gap === undefined);
+  // 記録の始まりより前は、持っていなかったのか、書いていないだけなのか分からない
+  const isBeforeAll = trend.since === undefined || after < trend.since;
+  const hasBefore =
+    before.size === 0 ? !isBeforeAll : [...before.values()].some(({ gap }) => gap === undefined);
   return {
     ...{ on, value, types: typesIn(valued) },
     invested: value !== undefined && gain ? value - gain.amount : undefined,
@@ -432,7 +467,7 @@ function typesIn(valued: readonly (readonly [Source, Point])[]): TrendType[] {
 }
 
 function changeBetween(
-  { groups, whole }: Trend,
+  { groups, whole, today }: Trend,
   before: Points,
   points: Points,
   after: CalendarDate,
@@ -452,12 +487,31 @@ function changeBetween(
     return point ? point.figures.value : 0;
   };
   for (const sources of groups) {
-    const entry = sources[0]?.entry;
-    const { disposedOn } = entry?.product ?? {};
-    if (entry && disposedOn !== undefined && disposedOn > after && disposedOn <= on) {
-      const values = sources.map((source) => valueIn(before, source));
-      const had = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-      add(-had, values.includes(undefined) ? undefined : partedYen(sources, whole, after, on));
+    const { disposedOn } = sources[0]?.entry.product ?? {};
+    // 手放した後に残っている記録は、数えない
+    if (disposedOn !== undefined && disposedOn <= after) continue;
+    // 時計の進んだ端末で手放したものも、今日の合計からは外れている
+    if (disposedOn !== undefined && (disposedOn <= on || on === today)) {
+      const left = [];
+      for (const source of sources) {
+        const from = valueIn(before, source);
+        const flow = source.partedIn(after, disposedOn);
+        if (flow === 'left') left.push({ source, from });
+        else add(-(from ?? 0), from === undefined ? undefined : flow);
+      }
+      if (left.length > 0) {
+        add(
+          -left.reduce((sum, { from }) => sum + (from ?? 0), 0),
+          left.some(({ from }) => from === undefined)
+            ? undefined
+            : soldYen(
+                left.map(({ source }) => source),
+                whole,
+                after,
+                disposedOn,
+              ),
+        );
+      }
       continue;
     }
     for (const source of sources) {
@@ -470,12 +524,15 @@ function changeBetween(
   return { amount: traded + moved + other, traded, moved, other };
 }
 
-/** 手放した銘柄の、その月の売り買い。売ったか満期の額がなければ、値動きと分けられない */
-function partedYen(
+/**
+ * 持ったまま手放した分の、その月の売り買い。売ったか満期の額がなければ、値動きと分けられない
+ * @param sources 手放した日に、まだ持っていたもの。その前に売り切った持ち分は、売買の記録だけで決まる
+ */
+function soldYen(
   sources: readonly Source[],
   whole: ReadonlySet<ProductEntry>,
   after: CalendarDate,
-  on: CalendarDate,
+  disposedOn: CalendarDate,
 ): number | undefined {
   const entry = sources[0]?.entry;
   const { how, amount } = entry?.product.disposal ?? {};
@@ -484,7 +541,7 @@ function partedYen(
   if (!whole.has(entry)) return undefined;
   let total = -amount;
   for (const source of sources) {
-    const yen = source.tradedIn(after, on);
+    const yen = source.tradedIn(after, disposedOn);
     if (yen === undefined) return undefined;
     total += yen;
   }

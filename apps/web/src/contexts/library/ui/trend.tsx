@@ -77,7 +77,7 @@ export function TrendScreen({
   const page = Math.min(turned, Math.max(0, Math.ceil(count / TREND_MONTHS) - 1));
   const months = useMemo(() => (trend ? trendMonths(trend, page) : []), [trend, page]);
   const month = months.find(({ on }) => on === picked) ?? months.at(-1);
-  const hasAny = months.some(({ value, missing }) => value !== undefined || sum(missing) > 0);
+  const hasAny = trend?.since !== undefined || months.some(({ missing }) => sum(missing) > 0);
   const isOldest = (page + 1) * TREND_MONTHS >= count;
   const turn = (to: number) => {
     setPage(to);
@@ -234,7 +234,13 @@ function Chart({
                 key={on}
                 type="button"
                 aria-pressed={on === picked}
-                aria-label={`${monthName(on, today)} ${value === undefined ? '額は分かりません' : priceText(value)}`}
+                aria-label={[
+                  monthName(on, today),
+                  value === undefined
+                    ? '額は分かりません'
+                    : `${isAbout(month) ? '約 ' : ''}${priceText(value)}`,
+                  ...(sum(month.missing) > 0 ? ['入れていないものあり'] : []),
+                ].join(' ')}
                 onClick={() => {
                   onPick(on);
                 }}
