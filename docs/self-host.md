@@ -78,20 +78,25 @@ Workers Paid にすると、Workers と D1 なども、枠を超えたときに�
 
 1. アカウントの名前を見る。メールアドレスが入っていたら、替えておく。fork の Actions のログは、だれでも読めるため
 2. ダッシュボードの「Storage & databases」→「R2」で、R2 を申し込む。続けて、請求の知らせ (Budget alert) を最小の額で付ける
-3. 手元からログインし、D1 と R2 を、環境ごとに作る
+3. 手元からログインする
 
    ```sh
    npx wrangler login
    npx wrangler whoami
+   ```
+
+   `whoami` にアカウントが 2 つ以上出たら、使うほうを決め、`d1 create` より前に `export CLOUDFLARE_ACCOUNT_ID=<その ID>` を動かす。5 と 6 のコマンドも、同じ端末で動かす。決めておかないと、別のアカウントに作ってしまったり、途中で止まったりする。
+
+4. D1 と R2 を、環境ごとに作る
+
+   ```sh
    npx wrangler d1 create kurashi-daicho-dev
    npx wrangler d1 create kurashi-daicho
    npx wrangler r2 bucket create kurashi-daicho-dev
    npx wrangler r2 bucket create kurashi-daicho
    ```
 
-4. `whoami` に出るアカウントの ID と、`d1 create` に出る 2 つの `database_id` を控える。**どれも、リポジトリのファイルには書かない** (書くとテストが落ちる)。8 で GitHub に置く
-
-`whoami` にアカウントが 2 つ以上出たら、使うほうを決め、`d1 create` より前に `export CLOUDFLARE_ACCOUNT_ID=<その ID>` を動かす。5 と 6 のコマンドも、同じ端末で動かす。決めておかないと、別のアカウントに作ってしまったり、途中で止まったりする。
+5. `whoami` に出るアカウントの ID と、`d1 create` に出る 2 つの `database_id` を控える。**どれも、リポジトリのファイルには書かない** (`database_id` を書くと、テストが落ちる)。8 で GitHub に置く
 
 Worker・D1・R2 の名前は、自分のアカウントの中だけのものなので、このまま使える。R2 に足してはいけない設定と、ゾーンで切っておく機能 (Email Obfuscation など) と「Always Use HTTPS」は、[release.md](release.md) の「はじめの設定」の Cloudflare の所にある。ここで済ませておく。ゾーンの設定は、同じドメインのほかのサイトにも効くので、あれば先に影響を確かめる。Workers をはじめて使うアカウントなら、ダッシュボードの「Workers & Pages」も一度開いておく。
 
