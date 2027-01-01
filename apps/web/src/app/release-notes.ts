@@ -20,10 +20,11 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: 'v0.11.0',
-    date: null,
+    date: '2027-01-01',
     added: [
       'エージェントが変えた内容を、「元に戻す」で前の内容に戻せます。1 つずつでも、まとめてでも戻せます',
     ],
+    fixed: ['ドルの現金・預金と MMF の絵に、¥ でなく $ を出します'],
     notes: [
       '持ち分と売買は、この版より前にエージェントが変えた分や、その後に手で直した分は戻せません。数が合わなくなるためです',
     ],

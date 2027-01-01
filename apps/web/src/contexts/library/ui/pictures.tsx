@@ -1,4 +1,11 @@
-import { type Asset, isCrypto, isGold, keepsBalance, type Kind } from '@torisetsu/domain/library';
+import {
+  type Asset,
+  isCrypto,
+  isDollar,
+  isGold,
+  keepsBalance,
+  type Kind,
+} from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 import { IconFrame } from '../../../shared/parts.tsx';
 
@@ -246,15 +253,17 @@ const COIN = (
 );
 
 /** 現金・預金と MMF の、通帳と硬貨 */
-const BANKBOOK = (
+const bankbook = (sign: string) => (
   <>
     <rect className="picture-body" x="14" y="18" width="72" height="76" rx="6" />
     <path className="picture-accent" d="M14 34h72v14H14z" />
     <path d="M26 60h34M26 72h26" />
     <circle className="picture-accent" cx="86" cy="78" r="20" />
-    <path d="M78 68l8 10 8-10M86 78v12M79 80h14" />
+    <path d={sign} />
   </>
 );
+const YEN = 'M78 68l8 10 8-10M86 78v12M79 80h14';
+const DOLLAR = 'M93 72c-2-3-12-4-13 1 0 6 13 4 13 10-1 6-12 5-14 1M86 65v26';
 
 /** どれにも当てはまらないときの、箱 */
 const BOX = (
@@ -275,7 +284,7 @@ export function ProductPicture({
   name: string;
   kind?: Kind;
   /** 資産は、名前ではなく種類で選ぶ */
-  asset?: Pick<Asset, 'type'> | undefined;
+  asset?: Pick<Asset, 'type' | 'currency'> | undefined;
   width: number;
 }) {
   // 「洗濯」のような製品の言葉は、契約や人の名前には当てはめない
@@ -300,7 +309,7 @@ export function ProductPicture({
         : kind === 'asset' && isCrypto(asset)
           ? COIN
           : kind === 'asset' && keepsBalance(asset)
-            ? BANKBOOK
+            ? bankbook(isDollar(asset) ? DOLLAR : YEN)
             : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
     </svg>
   );
