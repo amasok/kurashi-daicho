@@ -370,7 +370,7 @@ describe('期限とやること', () => {
       schedule: {
         ...{ repeat: 'daily', time: '23:45', from: 0, again: 0, to: 'all' },
         ...schedule,
-      } as NonNullable<Product['schedule']>,
+      },
     });
 
   it('リマインダーは日本の日付で月に分け、何回あっても 1 行にする', () => {
