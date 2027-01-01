@@ -49,6 +49,8 @@ describe('できること', () => {
     ['configure-agents', true, false, false],
     ['hand-over', true, false, false],
     ['answer-handover', false, true, false],
+    ['choose-successor', true, false, false],
+    ['take-over', false, true, false],
     ['leave', false, true, true],
   ])('%s は、オーナー %s・編集できる人 %s・見るだけの人 %s', (action, manager, edit, view) => {
     expect(canInHousehold('manager', action)).toBe(manager);

@@ -15,6 +15,18 @@ import {
   sendCompletion,
 } from './support/handover.ts';
 import { admit, invitesOf, setUp, SHARED } from './support/household.ts';
+import {
+  choose,
+  makeReady,
+  newChoice,
+  newOffer,
+  newTakeover,
+  noteSuccessor,
+  offer,
+  sendChoice,
+  sendOffer,
+  sendTakeover,
+} from './support/takeover.ts';
 
 async function metered(people: number) {
   const { DB, written, read, mostValues } = meteredD1(env.DB);
@@ -213,6 +225,68 @@ it('オーナーを譲るの行は、頼むときに数えた分に収まる', a
   expect(mostValues()).toBeLessThanOrEqual(100);
 });
 
+it('オーナーを引き継ぐの行は、選ぶときと申し出るときに数えた分に収まる', async () => {
+  const { server, owner, guest: heir, others, rowsOf, written, mostValues } = await metered(8);
+  await owner.create();
+  const everyone = [owner, heir, ...others];
+  for (const person of [heir, ...others]) {
+    await admit(owner, person);
+    expect((await person.rewrap(await person.newRewrap())).status).toBe(204);
+  }
+  const first = await newChoice(owner, everyone, heir);
+  const chosen = await rowsOf(() => sendChoice(owner, first));
+  const none = await newChoice(owner, everyone);
+  const unchosen = await rowsOf(() => sendChoice(owner, none));
+  const again = [
+    await rowsOf(() => sendChoice(owner, none)),
+    await rowsOf(async () => sendChoice(owner, await newChoice(owner, everyone))),
+  ];
+  await choose(owner, everyone, heir);
+
+  // 申し出がなければ、開いても 1 行も書かない
+  const idle = await rowsOf(() => owner.browser.get(SHARED), 200);
+  const body = await newOffer(heir);
+  const offered = await rowsOf(() => sendOffer(heir, body));
+  again.push(await rowsOf(() => sendOffer(heir, body)));
+  expect([idle, ...again]).toEqual([0, 0, 0, 0]);
+  const cancelled = await rowsOf(() => owner.browser.get(SHARED), 200);
+  await env.DB.prepare('UPDATE households SET takeover_at = NULL').run();
+  const id = await offer(heir);
+  await makeReady(owner.vault, server.time);
+
+  const takeover = await newTakeover(heir, id);
+  const completed = await rowsOf(() => sendTakeover(heir, takeover));
+  expect(await rowsOf(() => sendTakeover(heir, takeover))).toBe(0);
+  let noted = 0;
+  for (const person of everyone) {
+    const rewrap = await noteSuccessor(person, everyone);
+    noted += await rowsOf(() => person.rewrap(rewrap));
+  }
+  const removal = await heir.newRemoval(owner);
+  let replaced = await rowsOf(() => heir.sendRemoval(removal));
+  for (const person of others) {
+    const rewrap = await person.newRewrap();
+    replaced += await rowsOf(() => person.rewrap(rewrap));
+  }
+  const before = written();
+  await deleteExpiredHouseholdRows(server.env.DB, server.time + 30 * DAY);
+  const swept = written() - before;
+  expect({ chosen, unchosen, offered, cancelled, completed, noted, replaced, swept }).toEqual({
+    chosen: 2,
+    unchosen: 1,
+    offered: 9,
+    cancelled: 1,
+    completed: 15,
+    noted: 9,
+    replaced: 49,
+    swept: 12,
+  });
+  expect(chosen).toBeLessThanOrEqual(10);
+  // `offered` には、メールを送れた分も入っている
+  expect(offered + completed + noted + replaced + swept).toBeLessThanOrEqual(100);
+  expect(mostValues()).toBeLessThanOrEqual(100);
+});
+
 it('8 人の保管庫 20 個に入っている人が開いても、1 つの要求で、読む行は 1,000 行まで', async () => {
   const { owner, read } = await metered(2);
   await env.DB.batch(
@@ -224,7 +298,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
         ).bind(id, owner.id),
         // 半分のオーナーになる
         env.DB.prepare(
-          'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL)',
+          'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)',
         ).bind(id, index < 10 ? owner.id : null, NAME),
         env.DB.prepare(
           `INSERT INTO household_members

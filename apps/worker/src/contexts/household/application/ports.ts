@@ -1,6 +1,6 @@
 import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import type { EndReason, HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
-import type { OpenSession } from '../../identity/index.ts';
+import type { Notice, OpenSession } from '../../identity/index.ts';
 
 /** 書く操作に付ける、本人の証し。合うかどうかは、書く文の条件で確かめる */
 export interface Proven {
@@ -21,16 +21,18 @@ export interface Versioned {
   readonly content: string;
 }
 
-/** 作り直した名簿。`seals` は、オーナーのほかの人ごとの印 */
+/** 作り直した名簿。`seals` は、人ごとの印 */
 export interface NewRoster extends Versioned {
   readonly seals: readonly { readonly accountId: string; readonly seal: string }[];
+  /** 名簿に書いた、あとを頼む人。なければ、選んだことが消える */
+  readonly successor?: string | undefined;
 }
 
 /** 受け取る人に返す名簿 */
 export interface StoredRoster extends Versioned {
   readonly term: number;
   readonly keyVersion: number;
-  /** その人への印。オーナーか、印のない人には null */
+  /** その人への印。印のない人には null */
   readonly seal: string | null;
 }
 
@@ -122,6 +124,9 @@ export interface Handover {
   readonly messages: readonly { readonly accountId: string; readonly content: string }[];
   readonly event: NewEvent;
 }
+
+/** オーナーを引き継ぐ */
+export type Takeover = Omit<Handover, 'accountId'>;
 
 /** 暗号化した知らせ */
 export interface NewEvent {
@@ -266,7 +271,21 @@ export interface Household {
     readonly managerId: string;
     readonly keyVersion: number;
     readonly content: string;
+    /** 引き継いだときだけ。前のオーナーの名簿と、そのときの自分の包み */
+    readonly takeover: {
+      readonly roster: StoredRoster & { readonly seal: string };
+      readonly keyWrap: Household['keyWrap'];
+    } | null;
   }[];
+  /** あとを頼む人 */
+  readonly successor: string | null;
+  /** 引き継ぎの申し出 */
+  readonly takeover: {
+    /** 取りやめになったら null */
+    readonly id: string | null;
+    readonly requestedAt: number;
+    readonly readyAt: number | null;
+  } | null;
 }
 
 /** 自分に届いた、名前の招待 */
@@ -350,7 +369,10 @@ interface Refused {
  * `vaultId` の保管庫に入っていなければ、ないものと同じに断る。
  */
 export interface HouseholdStore {
-  /** 入っている保管庫のすべて */
+  /**
+   * 入っている保管庫のすべて。自分がオーナーの保管庫に、引き継ぎの申し出があれば、取りやめにしてから返す。
+   * 切り離したアカウントは断るが、そのときも取りやめにする (docs/takeover.md)
+   */
   list(session: OpenSession, now: number): Promise<Households | Refused>;
   /** @param since この日時か、それより後の知らせだけを返す */
   events(
@@ -403,6 +425,30 @@ export interface HandoverStore {
   accept(vaultId: string, id: string, proven: Proven): Promise<Outcome>;
   /** 伝言を置き、オーナーと代を替える */
   complete(vaultId: string, handover: Handover, proven: Proven): Promise<Outcome>;
+}
+
+/** オーナーの引き継ぎ (docs/takeover.md) */
+export interface TakeoverStore {
+  /** あとを頼む人を選ぶ。取り消すなら、`successor` のない名簿を渡す */
+  choose(
+    vaultId: string,
+    choice: { readonly keyVersion: number; readonly roster: NewRoster },
+    proven: Proven,
+  ): Promise<Outcome>;
+  /** 申し出る。まだ何も替わらない */
+  request(
+    vaultId: string,
+    request: { readonly id: string; readonly event: NewEvent & { readonly keyVersion: number } },
+    proven: Proven,
+  ): Promise<TakeoverOutcome>;
+  /** 伝言を置き、本人をオーナーにする */
+  complete(vaultId: string, takeover: Takeover, proven: Proven): Promise<TakeoverOutcome>;
+}
+
+export interface TakeoverOutcome {
+  readonly outcome: Outcome;
+  /** いま書いた、オーナーへの知らせ。応答の後に送る */
+  readonly notice?: Notice;
 }
 
 export interface MemberStore {
@@ -459,6 +505,7 @@ export interface HouseholdDependencies {
   readonly invites: InviteStore;
   readonly directInvites: DirectInviteStore;
   readonly handovers: HandoverStore;
+  readonly takeovers: TakeoverStore;
   readonly agents: AgentSettingStore;
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;

@@ -18,6 +18,7 @@ import {
   Server,
   SESSION_COOKIE,
 } from './support/client.ts';
+import { offerNoticed, startWaiting } from '../src/contexts/household/infrastructure/takeovers.ts';
 import { noticeStore } from '../src/contexts/identity/infrastructure/notice-store.ts';
 import { beforeBatch } from './support/interrupt.ts';
 import { withoutRates } from './support/logs.ts';
@@ -618,12 +619,8 @@ describe('直した所: 送り直し', () => {
     for (let n = 10; n < 35; n++) await insert(`w${String(n)}`, 'waitlist-approved', n);
     for (let n = 1; n <= 5; n++) await insert(`o${String(n)}`, 'device-added', 100 + n);
     await insert('important', 'account-reset', 200);
-    const store = noticeStore(env.DB, {
-      perDay: 100,
-      perMonth: 100,
-      noticesPerDay: 100,
-      noticesPerMonth: 100,
-    });
+    const limits = { perDay: 100, perMonth: 100, noticesPerDay: 100, noticesPerMonth: 100 };
+    const store = noticeStore(env.DB, limits, { offerNoticed, startWaiting });
     const first = (await store.listUnsent(500, 500, 20)).map(({ id }) => id);
     expect(first).toHaveLength(20);
     expect(first[0]).toBe('important');

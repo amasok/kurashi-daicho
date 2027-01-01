@@ -21,7 +21,17 @@ const household = {
   roster: { version: 1, term: 1, keyVersion: 1, content: sealed, seal: wrap },
   directInvites: [{ id: ID, accountId: ID, role: 'view', expiresAt: 1 }],
   handover: { id: ID, accountId: ID, expiresAt: 1, acceptedAt: null },
-  handoverMessages: [{ term: 2, managerId: ID, keyVersion: 1, content: sealed }],
+  handoverMessages: [
+    {
+      ...{ term: 2, managerId: ID, keyVersion: 1, content: sealed },
+      takeover: {
+        roster: { version: 1, term: 1, keyVersion: 1, content: sealed, seal: wrap },
+        keyWrap: { kind: 'member', wrap },
+      },
+    },
+  ],
+  successor: ID,
+  takeover: { id: ID, requestedAt: 1, readyAt: null },
   ...{ agentAccess: true, agentPeople: true },
 };
 const received = {
@@ -65,6 +75,17 @@ describe('後の段で、応答に足しても、前の画面が読める', () =
     expect(sharedResponseSchema.parse({ enabled, ended, households: [before] })).toMatchObject({
       households: [{ roster: null, directInvites: [] }],
       ...{ received: [], contacts: null },
+    });
+  });
+
+  it('オーナーの引き継ぎを知らない、前のサーバーの応答も読む', () => {
+    const [message] = household.handoverMessages;
+    const before = {
+      ...{ ...household, successor: undefined, takeover: undefined },
+      handoverMessages: [{ ...message, takeover: undefined }],
+    };
+    expect(sharedResponseSchema.parse({ ...response, households: [before] })).toMatchObject({
+      households: [{ successor: null, takeover: null, handoverMessages: [{ takeover: null }] }],
     });
   });
 

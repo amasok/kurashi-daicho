@@ -9,6 +9,7 @@ import {
   householdMembers,
   households,
 } from './schema.ts';
+import { withoutAccounts } from './takeovers.ts';
 
 /**
  * 出る人が入れたものを、だれの分に数えるか (docs/stage-5.md の「容量」)。オーナー、いなければ先に参加した
@@ -61,6 +62,7 @@ export function leaveAllHouseholds(
         endedAt: sql`CASE WHEN ${households.vaultId} IN (${abandoned}) THEN ${now} END`,
         managerId: sql`CASE WHEN ${households.managerId} IN (${accountIds}) THEN NULL ELSE ${households.managerId} END`,
         ...NO_HANDOVER,
+        ...withoutAccounts(accountIds, now),
       })
       .where(sql`${households.vaultId} IN (SELECT gone.vault_id ${left})`),
     // 上の文が読むので、最後に終わらせる

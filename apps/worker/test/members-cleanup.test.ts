@@ -1,6 +1,6 @@
 // 数え直しと片付けと、D1 を戻したとき。docs/stage-5.md の「試すこと」の「数え直し」「片付け」「D1 を戻す」
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newToken, TOKENS } from './support/agent.ts';
 import { count, expectError } from './support/client.ts';
 import { withdraw } from './support/email-change.ts';
@@ -9,6 +9,15 @@ import { agree, cancel, handOver, noteOwner } from './support/handover.ts';
 import { admit, type Person, setUp } from './support/household.ts';
 import { expectExactUsage, Library, recordOf } from './support/library.ts';
 import { DAY, runDaily } from './support/reset.ts';
+import {
+  choose,
+  hostRow,
+  makeReady,
+  newTakeover,
+  offer,
+  sendTakeover,
+  setUpFamily,
+} from './support/takeover.ts';
 
 const libraryOf = (person: Person, vault = person.vault) => new Library(person.browser, vault);
 
@@ -412,6 +421,69 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await restore();
     await run(ended, 2);
     expect(await count('household_members', 'agent_allowed <> 0')).toBe(0);
+  });
+
+  it('引き継ぐ前に戻すと、前のオーナーに戻り、選んだことと申し出は消える', async () => {
+    const { server, owner, heir, everyone } = await setUpFamily(3);
+    const id = await offer(heir);
+    await makeReady(owner.vault, server.time);
+    const takeover = await newTakeover(heir, id);
+    const restore = await snapshot();
+    expect((await sendTakeover(heir, takeover)).status).toBe(204);
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    expect(await hostRow(owner.vault)).toMatchObject({
+      ...{ manager_id: owner.id, term: 1, successor_id: null },
+      ...{ takeover_id: null, takeover_at: null, takeover_ready_at: null },
+    });
+    expect((await sendTakeover(heir, takeover)).status).toBe(404);
+    await owner.remove();
+    await choose(owner, everyone, heir);
+  });
+
+  it.each([
+    ['戻した先でもうオーナーがいなければ、選ばれた人を残す', false, false],
+    ['選ばれた人が後で抜けていれば、残さない', false, true],
+    ['戻した後にオーナーが抜けていたと分かれば、残さない', true, false],
+  ])('%s', async (_name, hadOwner, heirLeft) => {
+    const { owner, heir } = await setUpFamily(3);
+    const orphan = () => env.DB.prepare('UPDATE households SET manager_id = NULL').run();
+    if (!hadOwner) await orphan();
+    await offer(heir);
+    const restore = await snapshot();
+    if (hadOwner) await orphan();
+    const leaving = heirLeft ? heir : owner;
+    expect((await leaving.leave({ event: null })).status).toBe(204);
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    expect(await hostRow(owner.vault)).toMatchObject({
+      ...{ manager_id: null, successor_id: hadOwner || heirLeft ? null : heir.id },
+      ...{ takeover_id: null, takeover_at: null, takeover_ready_at: null },
+    });
+  });
+
+  it('前のコードに戻していた間に残った申し出は、進める前の SQL で消え、選んだことは残る', async () => {
+    const { server, owner, heir } = await setUpFamily(3);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.reject(new Error('down')));
+    const id = await offer(heir);
+    await makeReady(owner.vault, server.time);
+    const takeover = await newTakeover(heir, id);
+    const [, after = ''] = env.RELEASE_DOC.split('## 引き継ぎの申し出を消す');
+    const [, steps = ''] = /```sql\n([^]*?)```/.exec(after) ?? [];
+    expect(await count('notices')).toBe(1);
+    await env.DB.batch(
+      steps
+        .split(/;\n/)
+        .filter((query) => query.trim() !== '')
+        .map((query) => env.DB.prepare(query)),
+    );
+    expect(await count('notices')).toBe(0);
+    expect((await sendTakeover(heir, takeover)).status).toBe(404);
+    expect((await hostRow(owner.vault)).successor_id).toBe(heir.id);
+    // すぐに、もう一度申し出られる
+    await offer(heir);
   });
 
   it('手順の間は、戻った人に何も渡さない', async () => {

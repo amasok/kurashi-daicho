@@ -1,5 +1,5 @@
 import { RESET } from '@torisetsu/domain/identity';
-import type { IdentityDependencies, Notice } from './ports.ts';
+import { type IdentityDependencies, type Notice, TAKEOVER_NOTICES } from './ports.ts';
 
 const MINUTE = 60_000;
 /** 送り直しをあきらめるまで。作り直しの申し込みは、送れなければ同時に無効になる */
@@ -26,9 +26,11 @@ export async function sendNotice(
 ): Promise<void> {
   const encrypted = notice.email ?? (await deps.accounts.findEmail(notice.accountId));
   const email = encrypted && (await deps.protector.decrypt(encrypted, notice.accountId));
-  // 許可リストから外したアドレスには、知らせも送らない
   const emailHmac = email && (await deps.protector.lookupHmac(email));
-  if (email && emailHmac && (await deps.allowedPeople.find(emailHmac))) {
+  // 許可リストから外したアドレスには、引き継ぎのほかの知らせを送らない
+  const isAllowed = async (hmac: string) =>
+    TAKEOVER_NOTICES.includes(notice.kind) || (await deps.allowedPeople.find(hmac)) !== undefined;
+  if (email && emailHmac && (await isAllowed(emailHmac))) {
     if (!(await deps.notices.reserveSend(notice, { emailHmac, resending }, deps.now()))) return;
     await deps.mailer.sendNotice(email, notice);
     return deps.notices.markSent(notice, deps.now());

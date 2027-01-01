@@ -30,9 +30,15 @@ import {
   withinLimit,
 } from './conditions.ts';
 import { selectInvited, selectReceived } from './direct-invite-store.ts';
-import { NO_HANDOVER_VALUES, selectHandoverMessages, selectHandoverRequests } from './handovers.ts';
+import {
+  NO_HANDOVER_VALUES,
+  selectHandoverMessages,
+  selectHandoverRequests,
+  toMessage,
+} from './handovers.ts';
 import { firstRoster, rosterFollows, rosterValues, toRoster } from './roster.ts';
 import { householdEvents, householdInvites, householdMembers, households } from './schema.ts';
+import { cancelOffers, NO_SUCCESSOR_VALUES, selectOffers } from './takeovers.ts';
 
 /** 1 回に返す、もう入っていない保管庫の数。端末は、返ってこないものを消さないだけで済む */
 const MAX_ENDED = 100;
@@ -84,6 +90,10 @@ export function householdStore(
               managerDetachedBy: access.detachedByOf(sql`${households.managerId}`),
               roster: households.roster,
               rosterVersion: households.rosterVersion,
+              successor: households.successorId,
+              takeoverId: households.takeoverId,
+              takeoverAt: households.takeoverAt,
+              takeoverReadyAt: households.takeoverReadyAt,
               opened: sql<number>`${memberOf(accountId, vault)}`,
             })
             .from(householdMembers)
@@ -190,13 +200,28 @@ export function householdStore(
           selectContacts(db, accountId, allowed),
           selectHandoverRequests(db, accountId, now, allowed),
           selectHandoverMessages(db, accountId, allowed),
+          selectOffers(d1, access, session, now),
         ]);
       if (!decided) throw new Error('households were not read');
-      const [[contacts], asked, messages] = rest;
+      const [[contacts], asked, messages, offers] = rest;
+      // 開いたオーナーへの申し出は、断る前でも取りやめにし、読み直して返す。なければ、書く文は流さない
+      if (offers.length > 0) {
+        await cancelOffers(d1, access, session, offers, now);
+        return this.list(session, now);
+      }
       if (decided.outcome) return { refusal: decided.outcome };
       return {
         households: found.map(
-          ({ sharedWrap, memberWrap, opened, rosterVersion, ...household }) => ({
+          ({
+            sharedWrap,
+            memberWrap,
+            opened,
+            rosterVersion,
+            takeoverId,
+            takeoverAt,
+            takeoverReadyAt,
+            ...household
+          }) => ({
             ...household,
             roster: toRoster(household.roster, rosterVersion, accountId),
             directInvites: invited
@@ -208,7 +233,11 @@ export function householdStore(
             handover: asked.find(({ vaultId }) => vaultId === household.id)?.request ?? null,
             handoverMessages: messages
               .filter(({ vaultId }) => vaultId === household.id)
-              .map(({ message }) => message),
+              .map(({ message }) => toMessage(message)),
+            takeover:
+              takeoverAt === null
+                ? null
+                : { id: takeoverId, requestedAt: takeoverAt, readyAt: takeoverReadyAt },
             // 確かめ直しを待つ間は、オーナーのほかの人に鍵を渡さない
             keyWrap: opened ? toKeyWrap(sharedWrap, memberWrap) : null,
             previousKeys: opened ? (JSON.parse(household.previousKeys) as PreviousKey[]) : [],
@@ -302,7 +331,7 @@ export function householdStore(
         db
           .insert(households)
           .select(
-            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL, ${firstRoster(roster)}, ${NO_HANDOVER_VALUES} WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL, ${firstRoster(roster)}, ${NO_HANDOVER_VALUES}, ${NO_SUCCESSOR_VALUES} WHERE ${counted}`,
           ),
         db
           .insert(householdMembers)

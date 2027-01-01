@@ -498,8 +498,16 @@ export const NOTICE_KINDS = [
   'waitlist-approved',
   'agent-blocked',
   'code-failures',
+  'takeover-requested',
+  'taken-over',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
+
+/**
+ * 共有の保管庫のオーナーの引き継ぎを、いまのオーナーに知らせるもの (docs/takeover.md)。許可リストから外れたアドレスにも送る。
+ * 送らないと、使える人から外れたオーナーに知らせないまま、替わるか、申し出が進まなくなる
+ */
+export const TAKEOVER_NOTICES: readonly NoticeKind[] = ['takeover-requested', 'taken-over'];
 
 /** アカウントを失うことにつながる知らせ。枠を別に取っておき、送り直すときも先に送る */
 export const IMPORTANT_NOTICES: readonly NoticeKind[] = [
@@ -508,6 +516,7 @@ export const IMPORTANT_NOTICES: readonly NoticeKind[] = [
   'account-restored',
   'email-changed',
   'withdrawn',
+  ...TAKEOVER_NOTICES,
 ];
 
 /** 鍵は変わっていない知らせ。ほかの知らせの枠を使い切らないように、数を別にし、いつも後に送る */
@@ -543,7 +552,7 @@ export interface NoticeStore {
     now: number,
   ): Promise<boolean>;
   remove(id: string): Promise<void>;
-  /** 送れた知らせを消す。作り直しの申し込みの知らせなら、待つ日数を数え始める */
+  /** 送れた知らせを消す。作り直しの申し込みか、引き継ぎの申し出の知らせなら、待つ日数を数え始める */
   markSent(notice: Notice, now: number): Promise<void>;
 }
 

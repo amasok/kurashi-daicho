@@ -4,13 +4,17 @@ import {
   decodeContent,
   encodeContact,
   encodeContent,
+  encodeNamedContact,
   isSameContact,
+  type NamedContact,
   requireDistinct,
-  toContact,
   toList,
+  toNamedContact,
+  toText,
 } from './content.ts';
 import { CryptoError } from './error.ts';
 import { type ExchangeKeyPair, rosterSealKeyFor, toExchangePublicKey } from './exchange.ts';
+import type { NotedMember } from './notes.ts';
 import { recordAdditionalData, type RecordKey } from './record.ts';
 import { open, seal } from './seal.ts';
 
@@ -37,35 +41,57 @@ export interface RosterContext {
 
 export interface SealedRoster {
   readonly roster: Bytes;
-  /** オーナーのほかの全員の印。包みと同じ 61 バイト */
+  /** オーナーのほかの全員の印。あとを頼む人を選んでいる間は、オーナーの分も。包みと同じ 61 バイト */
   readonly seals: readonly { readonly account: string; readonly seal: Bytes }[];
 }
 
+/** オーナーが選んだ「あとを頼む人」(docs/takeover.md)。名前は、オーナーが確かめたときのもの */
+export interface Successor extends Contact {
+  readonly name: string;
+}
+
+export interface Roster {
+  /** 名前は、あとを頼む人を選んでいる間だけ入る */
+  readonly members: readonly NamedContact[];
+  readonly successor?: Successor;
+}
+
 const DIGEST_LENGTH = 32;
+/** サーバーが受け取る名簿の、平文の大きさ (contract の rosterContentSchema) */
+const MAX_ROSTER_BYTES = 2048;
+/** 8 人分でも、上の大きさに収まる長さ */
+const SHORT_NAME_LENGTH = 16;
 
 /**
  * 名簿と、オーナーのほかの全員の印を作る。
- * オーナーの分は、自分の控えから作り直せるので付けない。
+ * オーナーの分は、自分の控えから作り直せるので、ふだんは付けない。
  * @param recordKey 共有の VK の記録の鍵
  * @param members オーナーも、名前で招いている人も入れた全員。公開鍵は控えからだけ取る
+ * @param successor あとを頼む人。はじめて選ぶときは控えから、書き写すときは `openRoster` が返したものから取る。
+ * サーバーの言う ID から作らない。別の人に印を付けさせられる
  */
 export async function sealRoster(
   recordKey: RecordKey,
   manager: { readonly account: string; readonly keyPair: ExchangeKeyPair },
   context: RosterContext,
-  members: readonly Contact[],
+  members: readonly NotedMember[],
+  successor?: Successor,
 ): Promise<SealedRoster> {
   requireDistinct(members);
   requireListed(members, { account: manager.account, publicKey: manager.keyPair.publicKey });
-  const content = encodeContent({ members: members.map(encodeContact) });
+  const content = successor
+    ? encodeWithSuccessor(manager.account, members, successor)
+    : encodeContent({ members: members.map(encodeContact) });
   // 待つ間に元のバッファが変わっても、名簿に入れた公開鍵で印を付ける
   const keyPair = {
     privateKey: manager.keyPair.privateKey,
     publicKey: toExchangePublicKey(manager.keyPair.publicKey),
   };
-  const listed = toMembers(content);
+  const { members: listed } = toRoster(content);
   const digest = await sha256(content);
-  const recipients = listed.filter(({ account }) => account !== manager.account);
+  const recipients = successor
+    ? listed
+    : listed.filter(({ account }) => account !== manager.account);
   const seals = await Promise.all(
     recipients.map(async ({ account, publicKey }) => {
       const { key } = await rosterSealKeyFor(keyPair, publicKey);
@@ -84,23 +110,61 @@ export async function openRoster(
   rosterSealKey: RosterSealKey,
   context: RosterContext & { readonly recipient: string },
   sealed: { readonly roster: Bytes; readonly seal: Bytes },
-): Promise<Contact[]> {
+): Promise<Roster> {
   const { recipient } = context;
   const [content, digest] = await Promise.all([
     open(recordKey.key, rosterAdditionalData(context), sealed.roster),
     open(rosterSealKey.key, sealAdditionalData(context, recipient), sealed.seal, DIGEST_LENGTH),
   ]);
   if (!equalInConstantTime(await sha256(content), digest)) throw new CryptoError('invalid-input');
-  const members = toMembers(content);
-  if (!members.some(({ account }) => account === recipient)) throw new CryptoError('invalid-input');
-  return members;
+  const roster = toRoster(content);
+  if (!roster.members.some(({ account }) => account === recipient)) {
+    throw new CryptoError('invalid-input');
+  }
+  return roster;
 }
 
-function toMembers(content: Bytes): Contact[] {
-  const members = toList(decodeContent(content).members, toContact);
+function toRoster(content: Bytes): Roster {
+  const fields = decodeContent(content);
+  const members = toList(fields.members, toNamedContact);
   requireDistinct(members);
-  return members;
+  if (fields.successor === undefined) return { members };
+  const chosen = toText(fields.successor);
+  const found = members.find(({ account }) => account === chosen);
+  if (found?.name === undefined) throw new CryptoError('invalid-input');
+  return { members, successor: { ...found, name: found.name } };
 }
+
+/** 選べるのは、確かめたときの名前のある、オーナーのほかの人。招待中の人は選べない */
+function encodeWithSuccessor(
+  manager: string,
+  members: readonly NotedMember[],
+  successor: Successor,
+): Bytes {
+  const listed = members.find((member) => isSameContact(member, successor));
+  if (!listed || listed.isInvited || successor.account === manager) {
+    throw new CryptoError('invalid-input');
+  }
+  const named = members.map(({ account, publicKey, name }) => ({
+    ...{ account, publicKey },
+    name: account === successor.account ? toText(successor.name) : name,
+  }));
+  const encode = (shown: (name: string) => string) =>
+    encodeContent({
+      members: named.map(({ name, ...contact }) =>
+        encodeNamedContact({ ...contact, name: name === undefined ? undefined : shown(name) }),
+      ),
+      successor: successor.account,
+    });
+  const full = encode((name) => name);
+  const content = full.length <= MAX_ROSTER_BYTES ? full : encode(shorten);
+  if (content.length > MAX_ROSTER_BYTES) throw new CryptoError('invalid-input');
+  return content;
+}
+
+/** 絵文字の途中で切れたら、残った半分も落とす */
+const shorten = (name: string): string =>
+  name.slice(0, SHORT_NAME_LENGTH).replace(/\p{Surrogate}/gu, '');
 
 function requireListed(members: readonly Contact[], contact: Contact): void {
   if (!members.some((member) => isSameContact(member, contact))) {

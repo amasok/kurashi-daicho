@@ -34,8 +34,8 @@ export const createHouseholdRequestSchema = z.strictObject({
   name: encryptedNameSchema,
   memberName: encryptedNameSchema,
   notes: notesSchema,
-  /** 1 つ前の画面は送らない */
-  roster: newRosterSchema.optional(),
+  /** 1 つ前の画面は送らない。まだ 1 人なので、あとを頼む人は選べない */
+  roster: newRosterSchema.refine(({ successor }) => successor === undefined).optional(),
 });
 export type CreateHouseholdRequest = z.infer<typeof createHouseholdRequestSchema>;
 

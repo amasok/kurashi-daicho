@@ -5,6 +5,9 @@ export const HOUSEHOLD_EVENT_KINDS = [
   'removed',
   'role-changed',
   'handed-over',
+  /** あとを頼まれた人が、オーナーの引き継ぎを申し出た・引き継いだ */
+  'takeover-requested',
+  'taken-over',
   /** 記録を、別の保管庫へ移した */
   'moved-out',
   /** エージェントの設定を変えた。`accountId` は、保管庫の設定ならオーナー、人ごとの可・不可ならその人 */

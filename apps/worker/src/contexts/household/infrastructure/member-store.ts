@@ -8,6 +8,7 @@ import {
   firstUnmet,
   type HouseholdAccess,
   type HouseholdSettings,
+  hostIs,
   joinedTo,
   latestOf,
   memberOf,
@@ -30,6 +31,7 @@ import {
   householdMembers,
   households,
 } from './schema.ts';
+import { lowered, NO_SUCCESSOR, withoutSuccessor } from './takeovers.ts';
 
 /** 人と名前と権限を変える操作。どれも、判定の元を書き替える文を、batch の最後に置く */
 export function memberStore(
@@ -38,9 +40,6 @@ export function memberStore(
   { weightPerDay }: HouseholdSettings,
 ): MemberStore {
   const db = drizzle(d1);
-
-  const hostIs = (vaultId: SQL, condition: SQL) =>
-    sql`EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = ${vaultId} AND ${condition})`;
 
   const addEvent = (
     kind: HouseholdEventKind,
@@ -172,7 +171,8 @@ export function memberStore(
             rotationDue: false,
             checkDue: false,
             ...NO_HANDOVER,
-            ...rosterValues(roster, nextKeyVersion),
+            // 前の版の鍵の名簿では、引き継げない
+            ...(roster ? rosterValues(roster, nextKeyVersion) : NO_SUCCESSOR),
           })
           .where(and(eq(households.vaultId, vault), begun)),
         db.delete(householdInvites).where(and(eq(householdInvites.vaultId, vault), begun)),
@@ -229,6 +229,7 @@ export function memberStore(
             rotationDue: true,
             endedAt: sql`CASE WHEN ${heir} IS NULL THEN ${now} END`,
             ...NO_HANDOVER,
+            ...withoutSuccessor(me),
           })
           .where(and(eq(households.vaultId, vault), allowed)),
         dropMessages(d1, { accountIds: me, vaultId: vault }, allowed),
@@ -289,6 +290,7 @@ export function memberStore(
             vault,
             sql`${households.handoverTo} = ${memberId} AND ${outcome} IS NULL`,
           ),
+          lowered(d1, vault, memberId, sql`${outcome} IS NULL`),
           ...write(sql`${outcome} IS NULL`),
         ]);
         return toOutcome(decided);

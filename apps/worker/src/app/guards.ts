@@ -19,7 +19,7 @@ const MAX_MCP_BODY = 16 * 1024;
 const PRODUCT_PATH = /^\/api\/library\/vaults\/[^/]+\/products\/[^/]+$/;
 const DAYS_PATH = /^\/api\/reminder\/vaults\/[^/]+\/days$/;
 const SHARED_PATH =
-  /^\/api\/shared\/[^/]+\/(?:wrap|remove|direct-invites|invites\/[^/]+\/approve)$/;
+  /^\/api\/shared\/[^/]+\/(?:wrap|remove|successor|direct-invites|invites\/[^/]+\/approve)$/;
 const CHUNK_PATH = /^\/api\/library\/files\/[^/]+\/chunks\/[^/]+$/;
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
