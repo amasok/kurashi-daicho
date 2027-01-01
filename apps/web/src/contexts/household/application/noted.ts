@@ -1,5 +1,6 @@
-import type { Contact, NotedMember } from '@torisetsu/crypto';
+import type { Contact, HouseholdNotes, NotedMember } from '@torisetsu/crypto';
 import type { HouseholdKeys } from '../../vault/index.ts';
+import type { ContactBook } from './contacts.ts';
 import type { StoredHousehold } from './ports.ts';
 
 // 保管庫の控えに並ぶ人
@@ -34,10 +35,26 @@ export const settledMembers = (
 export const presentMembers = (
   { members, directInvites }: Present,
   noted: readonly NotedMember[],
-): readonly Contact[] =>
+): readonly NotedMember[] =>
   noted.filter(({ account }) =>
     [...members, ...directInvites].some(({ accountId }) => accountId === account),
   );
+
+/**
+ * ほかの人に伝える、確かめたときの名前を付ける。相手の控え、保管庫の控え、オーナーだった人なら招待の中身にあった
+ * 名前の順に取る (docs/stage-5.md の「確かめたときの名前」)。画面に出す順 (`confirmedOf`) と同じ
+ * @param book 相手の控え。開けなければ null
+ */
+export const withConfirmedNames = (
+  members: readonly NotedMember[],
+  { managers }: Pick<HouseholdNotes, 'managers'>,
+  book: ContactBook | null,
+): readonly NotedMember[] =>
+  members.map((member) => {
+    const isMember = ({ account }: Pick<Contact, 'account'>) => account === member.account;
+    const name = book?.list.find(isMember)?.name ?? member.name ?? managers.find(isMember)?.name;
+    return name === undefined ? member : { ...member, name };
+  });
 
 /** 公開鍵が同じか */
 export const isSameKey = (

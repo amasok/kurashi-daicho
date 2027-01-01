@@ -24,6 +24,7 @@ import {
   presentMembers,
   settledMembers,
   toDevice,
+  withConfirmedNames,
 } from './noted.ts';
 import {
   type Acceptance,
@@ -32,7 +33,7 @@ import {
   type ReceivedInvite,
   type StoredHousehold,
 } from './ports.ts';
-import { newRoster, nextRosterVersion } from './roster.ts';
+import { keptSuccessor, newRoster, nextRosterVersion } from './roster.ts';
 
 // 名前で招く。前にリンクで確かめた公開鍵で作る「2 人だけの鍵」を使うので、サーバーは読めず、作れない
 
@@ -74,6 +75,7 @@ export async function newDirectInvite(
   const added = { account: member, publicKey, name: contact.name };
   const others = settledMembers(found, noted).filter(({ account }) => account !== member);
   const members = [...others, { ...added, isInvited: true } as const];
+  const listed = withConfirmedNames([...presentMembers(found, others), added], notes, book);
   const version = nextVersion(found, found.notes.version);
   const request = {
     ...{ id, accountId: member, keyVersion, role },
@@ -104,7 +106,8 @@ export async function newDirectInvite(
       own,
       keys.vault,
       { term: manager.term, version: nextRosterVersion(found, keys, manager.term) },
-      [...presentMembers(found, others), added],
+      listed,
+      await keptSuccessor(accountId, found, keys, listed),
     ),
   };
   return { request, name: contact.name, noted: toDevice(members) };

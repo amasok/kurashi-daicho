@@ -22,6 +22,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     version: 'v0.13.0',
     date: null,
     added: [
+      '共有の保管庫のオーナーは、「あとを頼む人」を選んでおけます。オーナーが使えなくなったときに、その人がオーナーを引き継げます',
       '期限の画面の「買うものを送る」で、そろそろ買うものの名前を、スマホの「共有」で送れます',
     ],
     notes: [

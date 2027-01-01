@@ -1,18 +1,20 @@
 import {
-  type Contact,
   CryptoError,
   type ExchangeKeyPair,
   handoverKeyFrom,
+  type NamedContact,
   type NotedManager,
   type NotedMember,
   openHandover,
+  openTakeover,
+  recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
 import { shownHouseholdName } from '@torisetsu/domain/household';
-import type { HouseholdKeys } from '../../vault/index.ts';
+import { type HouseholdKeys, isOlderRoster, withoutLaterRosters } from '../../vault/index.ts';
 import { isSameKey } from './noted.ts';
 import { HouseholdError, type HandoverMessage, type StoredHousehold } from './ports.ts';
 
-// オーナーの代をたどる (docs/stage-5.md の「オーナーを譲る」)。だれがオーナーかは、サーバーの答えではなく、
+// オーナーの代をたどる (docs/stage-5.md の「オーナーを譲る」と docs/takeover.md)。だれがオーナーかは、サーバーの答えではなく、
 // 参加したときに確かめた人から、伝言を 1 つずつ開いて決める
 
 /** 確かめたオーナーを代の順に。最後が、いまのオーナー */
@@ -42,6 +44,20 @@ export function toOwners(chain: OwnerChain, ownerFloor: number | undefined): Own
 export const distributorOf = (chain: OwnerChain, keyVersion: number): NotedManager | undefined =>
   chain.find(({ lastKeyVersion = Infinity }) => keyVersion <= lastKeyVersion);
 
+/** 伝言を受け取る人 */
+export interface Reader {
+  readonly accountId: string;
+  readonly exchange: ExchangeKeyPair;
+  /** この端末に前からあるもの */
+  readonly held: Pick<HouseholdKeys, 'vault' | 'seen'> | undefined;
+  /** その版の鍵。端末にあるか、`chain` のオーナーから届いた包みで開けるものだけを返す */
+  readonly keyAt: (
+    chain: OwnerChain,
+    keyVersion: number,
+    keyWrap: StoredHousehold['keyWrap'],
+  ) => Promise<CryptoKey>;
+}
+
 type Told = Pick<StoredHousehold, 'id' | 'term' | 'keyVersion' | 'handoverMessages'>;
 
 /**
@@ -49,11 +65,11 @@ type Told = Pick<StoredHousehold, 'id' | 'term' | 'keyVersion' | 'handoverMessag
  * @returns 新しい伝言がなければ、`chain` のまま
  */
 export async function followHandovers(
-  accountId: string,
-  exchange: ExchangeKeyPair,
+  reader: Reader,
   found: Told,
   chain: OwnerChain,
 ): Promise<OwnerChain> {
+  const { accountId, exchange } = reader;
   let followed = chain;
   for (;;) {
     const current = followed.at(-1);
@@ -61,7 +77,7 @@ export async function followHandovers(
     if (current.term >= found.term) return followed;
     const message = nextMessage(found, current.term);
     if (!message || message.term > found.term) throw new HouseholdError('owner-changed');
-    const { manager } = await open(accountId, exchange, found, current, message);
+    const { manager } = await open(reader, found, followed, message);
     const known = [...followed, { account: accountId, publicKey: exchange.publicKey }].find(
       ({ account }) => account === manager.account,
     );
@@ -76,28 +92,40 @@ export async function followHandovers(
     followed = [
       ...followed.slice(0, -1),
       { ...current, lastKeyVersion: keyVersion },
-      { ...manager, term },
+      { ...withShownName(manager), term },
     ];
   }
 }
 
-/** 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵と、前のオーナーが確かめたときの名前 */
+/**
+ * 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵と、前のオーナーが確かめたときの名前。
+ * もう受け入れた伝言を開き直すので、見たことのある名簿とは比べない。控えを書けないうちに、自分の代の名簿を
+ * 書いていることがある
+ */
 export async function membersTold(
-  accountId: string,
-  exchange: ExchangeKeyPair,
+  reader: Reader,
   found: Told,
   chain: OwnerChain,
 ): Promise<readonly NotedMember[]> {
-  const [teller, manager] = chain.slice(-2);
+  const manager = chain.at(-1);
   const message = found.handoverMessages.find(({ term }) => term === manager?.term);
-  if (!teller || !message) throw new HouseholdError('owner-changed');
-  const { members = [] } = await open(accountId, exchange, found, teller, message);
-  return members
-    .filter(({ account }) => account !== accountId)
-    .map(({ account, publicKey, name: told }) => {
-      const name = told === undefined ? undefined : shownHouseholdName(told);
-      return { account, publicKey, ...(name !== undefined && { name }) };
-    });
+  // 同じ代の、断られた前の伝言を出し直されても使わない
+  if (!message || message.keyVersion !== chain.at(-2)?.lastKeyVersion) {
+    throw new HouseholdError('owner-changed');
+  }
+  const { members = [] } = await open(
+    { ...reader, held: undefined },
+    found,
+    chain.slice(0, -1),
+    message,
+  );
+  return members.filter(({ account }) => account !== reader.accountId).map(withShownName);
+}
+
+/** ほかの人の端末が書いた名前なので、決まりに合わせてから覚える */
+function withShownName({ account, publicKey, name: told }: NamedContact): NamedContact {
+  const name = told === undefined ? undefined : shownHouseholdName(told);
+  return { account, publicKey, ...(name !== undefined && { name }) };
 }
 
 /**
@@ -133,11 +161,20 @@ export function returnedOwner(
   }
   // つながらない間に、戻して、また譲った
   const next = found.term > manager.term ? nextMessage(found, manager.term) : undefined;
-  if (!next || next.managerId === manager.account) return null;
+  if (!next) return null;
+  if (next.takeover) {
+    // 引き継いだ伝言の `managerId` は新しいオーナー。その前のオーナーは、名簿の代で分かる
+    const { term } = next.takeover.roster;
+    return former.find((owner) => owner.term === term) ?? null;
+  }
+  if (next.managerId === manager.account) return null;
   return former.findLast(({ account }) => account === next.managerId) ?? null;
 }
 
-/** 戻った人を、いまのオーナーとして覚える。その人より後の代は取り除く */
+/**
+ * 戻った人を、いまのオーナーとして数える。その人より後の代は取り除く。端末に置いてよいのは、本人に確かめたと
+ * 利用者が押したときと、自分が確かめ直して鍵を入れ替えたときだけ。サーバーの言うことだけでは置かない
+ */
 export function withReturned(
   before: HouseholdKeys,
   returned: NotedManager,
@@ -147,7 +184,13 @@ export function withReturned(
   const earlier = chainOf(before).filter((owner) => owner.term < term);
   const kept = { ...before };
   delete kept.former;
-  return { ...kept, ...toOwners([...earlier, { account, publicKey, term }], versionFloor) };
+  // 取り除いた代の名簿と比べると、この後の引き継ぎを受け取れない
+  const seen = withoutLaterRosters(before.seen, term);
+  return {
+    ...kept,
+    ...(seen && { seen }),
+    ...toOwners([...earlier, { account, publicKey, term }], versionFloor),
+  };
 }
 
 const nextMessage = (
@@ -156,18 +199,40 @@ const nextMessage = (
 ): HandoverMessage | undefined =>
   handoverMessages.filter(({ term }) => term > after).sort((a, b) => a.term - b.term)[0];
 
+/** @param chain その伝言の前までに確かめたオーナー。最後が、そのときのオーナー */
 async function open(
-  accountId: string,
-  exchange: ExchangeKeyPair,
+  { accountId, exchange, held, keyAt }: Reader,
   { id: vault }: Told,
-  teller: Contact,
-  { term, keyVersion, content }: HandoverMessage,
+  chain: OwnerChain,
+  { term, keyVersion, content, takeover }: HandoverMessage,
 ) {
+  const former = chain.at(-1);
+  if (!former) throw new HouseholdError('owner-changed');
+  const context = { vault, recipient: accountId, term, keyVersion };
   try {
-    return await openHandover(
-      await handoverKeyFrom(teller.publicKey, exchange),
-      { vault, recipient: accountId, term, keyVersion },
-      content,
+    if (!takeover) {
+      return await openHandover(
+        await handoverKeyFrom(former.publicKey, exchange),
+        context,
+        content,
+      );
+    }
+    const { roster, keyWrap } = takeover;
+    // 外した後や選び直した後の、前の名簿を使わせない。いちばん新しい鍵の、いちばん新しい名簿だけを使う
+    if (
+      roster.keyVersion !== keyVersion ||
+      keyVersion < (held?.vault?.keyVersion ?? 0) ||
+      isOlderRoster(held?.seen, roster)
+    ) {
+      throw new HouseholdError('owner-changed');
+    }
+    const key = await keyAt(chain, keyVersion, keyWrap);
+    return await openTakeover(
+      await recordKeyFromVaultKey(key),
+      former,
+      exchange,
+      { ...context, roster },
+      { message: content, roster: roster.content, seal: roster.seal },
     );
   } catch (error) {
     throw error instanceof CryptoError ? new HouseholdError('owner-changed') : error;

@@ -325,16 +325,16 @@ describe('名簿と相手の控えを送らない、1 つ前の画面', () => {
 });
 
 describe('おかしな中身', () => {
-  it('名簿の印が重なる・8 人分ある・長すぎるものは、受け取らない', async () => {
+  it('名簿の印が重なる・9 人分ある・長すぎるものは、受け取らない', async () => {
     const { owner, guest } = await invited();
     const body = await owner.newDirectInvite(guest);
     const [seal] = body.roster.seals;
     if (!seal) throw new Error('unexpected');
-    const eight = Array.from({ length: 8 }, () => ({ ...seal, accountId: crypto.randomUUID() }));
+    const nine = Array.from({ length: 9 }, () => ({ ...seal, accountId: crypto.randomUUID() }));
     const long = 'A'.repeat(4000);
     for (const changed of [
       { roster: { ...body.roster, seals: [seal, seal] } },
-      { roster: { ...body.roster, seals: eight } },
+      { roster: { ...body.roster, seals: nine } },
       { roster: { ...body.roster, content: long } },
       { roster: { ...body.roster, version: 1.5 } },
       { content: long },

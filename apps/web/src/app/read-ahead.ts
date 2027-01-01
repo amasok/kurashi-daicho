@@ -6,16 +6,11 @@ import {
   LATE_PAGE,
   LATE_SHARE,
 } from '../contexts/library/ui/late-screens.ts';
-import { LATE_EXPORT, LATE_SETTINGS } from './late-screens.ts';
+import { LATE_EXPORT, LATE_OWNER, LATE_SETTINGS } from './late-screens.ts';
 
 const SCREENS = [
-  LATE_DETAIL,
-  LATE_PAGE,
-  LATE_SHARE,
-  LATE_MONEY,
-  LATE_MONEY_DETAIL,
-  LATE_SETTINGS,
-  LATE_EXPORT,
+  ...[LATE_DETAIL, LATE_PAGE, LATE_SHARE, LATE_MONEY, LATE_MONEY_DETAIL],
+  ...[LATE_SETTINGS, LATE_EXPORT, LATE_OWNER],
 ];
 /** ずっと手が空かなくても、ここまで待ったら読む */
 const LONGEST_WAIT_MS = 2_000;

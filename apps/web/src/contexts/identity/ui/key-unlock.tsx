@@ -397,6 +397,18 @@ const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }
     title: 'オーナーを替える',
     text: '新しいオーナーを全員に伝えるために、鍵を開きます。開くと、すぐに替えます。',
   },
+  'choose-successor': {
+    title: 'あとを頼む人',
+    text: '選んだことを、あなたの鍵で保管庫に書きます。開くと、すぐに変えます。オーナーは替わりません。',
+  },
+  'offer-takeover': {
+    title: '引き継ぎを申し出る',
+    text: '申し出る前に、鍵を開いて確かめます。開くと、すぐに申し出ます。まだオーナーは替わりません。',
+  },
+  'complete-takeover': {
+    title: 'オーナーになる',
+    text: 'オーナーが替わることを全員に伝えるために、鍵を開きます。開くと、すぐに替えます。',
+  },
   open: {
     title: '共有の保管庫を開く',
     text: 'この端末では、はじめに 1 度だけ、パスキーか復旧キーが要ります。',

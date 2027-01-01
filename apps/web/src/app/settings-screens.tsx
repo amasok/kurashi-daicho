@@ -16,6 +16,7 @@ import type {
 import { SecurityScreen } from '../contexts/identity/ui/security.tsx';
 import type { Remote } from '../contexts/identity/ui/use-remote.ts';
 import type { Library, LibraryState } from '../contexts/library/index.ts';
+import { LateScreen } from '../contexts/library/ui/late-screen.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import type { Reminder, ReminderState, Signals } from '../contexts/reminder/index.ts';
@@ -24,6 +25,7 @@ import { AgentNote, agentVaults, usesAgents } from './agent-vaults.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import { isVaultPath } from '../contexts/household/ui/navigation.ts';
 import { inviteLink } from './invite-link.ts';
+import { LATE_OWNER } from './late-screens.ts';
 import { Link } from './link.tsx';
 import type { News } from './news.ts';
 import { NewsScreen } from './news-screen.tsx';
@@ -32,6 +34,7 @@ import { Reminders } from './reminders.tsx';
 import { NEWS_PATH, PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
+import { BackBar, Heading } from '../shared/parts.tsx';
 import { goBack, goTo } from './use-path.ts';
 import { VaultContents } from './vaults.tsx';
 import { WithdrawScreen } from './withdraw.tsx';
@@ -222,6 +225,13 @@ export function SettingsScreens({
         toPeople={self?.isOperator && <Link to={PEOPLE_PATH}>「使える人」を開く</Link>}
         usesAgents={usesAgents(agentsState)}
         agentNoteOf={(id) => <AgentNote state={agentsState} vaultId={id} />}
+        ownerScreens={(props) => (
+          <LateScreen
+            late={LATE_OWNER}
+            props={props}
+            head={<BackBar title={<Heading>オーナー</Heading>} onBack={props.onBack} />}
+          />
+        )}
         personalAgents={
           usesAgents(agentsState) && (
             <PersonalAgents

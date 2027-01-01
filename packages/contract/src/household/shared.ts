@@ -359,7 +359,7 @@ const sharedHouseholdSchema = z.object({
   agentPeople: z.boolean().default(false),
   /**
    * 名簿。まだなければ null。端末は、`term` と `version` の順で、見たことのあるものより古ければ使わない。
-   * `seal` は自分への印で、印のない人には null。オーナーの分は、あとを頼む人を選んでいる間だけある
+   * `seal` は自分への印で、印のない人には null。オーナーの分は、1 つ前の画面が書いた名簿にはないことがある
    */
   roster: rosterSchema.extend({ seal: wrappedKeySchema.nullable() }).nullable().default(null),
   /**

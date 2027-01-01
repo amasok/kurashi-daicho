@@ -271,7 +271,10 @@ describe('招待中の人の、控えと入れ替えの相手', () => {
     await open(sora, id);
     await accept(sora);
     await rotate(aoi, id, [sora.accountId]);
-    expect(camp.roster?.seals.map(({ accountId }) => accountId)).toEqual([sora.accountId]);
+    expect(camp.roster?.seals.map(({ accountId }) => accountId)).toEqual([
+      aoi.accountId,
+      sora.accountId,
+    ]);
     expect(aoi.keysOf(id)?.members).toEqual([sora.accountId]);
   });
 
@@ -281,7 +284,7 @@ describe('招待中の人の、控えと入れ替えの相手', () => {
     else server.time += 8 * DAY;
     await rotate(aoi, id);
     expect(camp.keyVersion).toBe(2);
-    expect(camp.roster?.seals).toEqual([]);
+    expect(camp.roster?.seals).toMatchObject([{ accountId: aoi.accountId }]);
     expect(aoi.keysOf(id)?.members).toEqual([]);
   });
 
@@ -298,7 +301,10 @@ describe('招待中の人の、控えと入れ替えの相手', () => {
       await inviteByName(aoi, umi, id);
       expect(aoi.households.state().problem).toBeNull();
       expect(aoi.keysOf(id)?.members).toEqual([umi.accountId]);
-      expect(camp.roster?.seals.map(({ accountId }) => accountId)).toEqual([umi.accountId]);
+      expect(camp.roster?.seals.map(({ accountId }) => accountId)).toEqual([
+        aoi.accountId,
+        umi.accountId,
+      ]);
     },
   );
 

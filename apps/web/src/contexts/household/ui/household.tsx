@@ -2,7 +2,6 @@ import { canInHousehold, MAX_HOUSEHOLD_MEMBERS } from '@torisetsu/domain/househo
 import { type ReactNode, useEffect } from 'react';
 import type { Household, HouseholdState, Invite, Member, Notice } from '../application/state.ts';
 import { AgentSection, canUseAgents } from './agent-settings.tsx';
-import { HandoverNote, ReturnedOwner } from './handover.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
@@ -20,7 +19,15 @@ import {
   vaultTitle,
   viewOnlyText,
 } from './messages.ts';
-import { handoverPath, memberPath, namesPath, rotatePath } from './navigation.ts';
+import {
+  handoverPath,
+  memberPath,
+  namesPath,
+  rotatePath,
+  successorPath,
+  takeoverPath,
+} from './navigation.ts';
+import { HandoverNote, ReturnedOwner, SuccessorSection, TakenOverNote } from './owner-notes.tsx';
 import { BackBar, ConfirmButton, ConfirmedName, Heading, Icon, ProblemText } from './parts.tsx';
 
 /** できたことの文 */
@@ -46,6 +53,14 @@ function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string
       return '引き受けました。いまのオーナーがもう一度確かめると替わります。';
     case 'hand-over':
       return `オーナーを${namesText(people)}に替えました。あなたは「編集できる」人として残っています。`;
+    case 'choose-successor':
+      return people.length > 0
+        ? `あとを頼む人に、${namesText(people)}を選びました。`
+        : 'あとを頼む人を、選んでいないことにしました。';
+    case 'offer-takeover':
+      return '引き継ぎを申し出ました。まだ何も替わっていません。';
+    case 'complete-takeover':
+      return 'オーナーになりました。あなたの「あとを頼む人」も選べます。';
     default:
       return '';
   }
@@ -95,6 +110,7 @@ export function HouseholdScreen({
   unsent,
   toUnsent,
   showsAgents,
+  enabled,
   agentNote,
   onOpen,
   onInvite,
@@ -108,6 +124,8 @@ export function HouseholdScreen({
   /** まだ送っていない変更の画面へのリンク */
   toUnsent: ReactNode;
   showsAgents: boolean;
+  /** 保管庫の機能が入っているか */
+  enabled: boolean;
   /** エージェントに使わせてよい人に出す、つなぎ方 */
   agentNote: ReactNode;
   /** この保管庫の、先の画面へ移る */
@@ -180,6 +198,7 @@ export function HouseholdScreen({
             }}
           />
         )}
+        {keys === 'open' && <TakenOverNote household={household} notices={notices} />}
         {keys === 'open' && role === 'view' && <p className="note">{viewOnlyText(household)}</p>}
         {isOwner && needsNewKey && keys === 'open' && (
           <section className="caution">
@@ -285,6 +304,18 @@ export function HouseholdScreen({
             household={id}
             invites={invites}
             disabled={blocked !== null}
+          />
+        )}
+        {keys === 'open' && (
+          <SuccessorSection
+            household={household}
+            enabled={enabled}
+            onChoose={() => {
+              onOpen(successorPath(id));
+            }}
+            onTakeOver={() => {
+              onOpen(takeoverPath(id));
+            }}
           />
         )}
         {showsAgents && keys === 'open' && (

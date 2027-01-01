@@ -5,12 +5,12 @@ import type { Households } from '../application/household.ts';
 import type { HouseholdState } from '../application/state.ts';
 import { NewHouseholdScreen } from './create.tsx';
 import { InvitedScreen, ReceivedScreen } from './direct-invite.tsx';
-import { HandOverScreen, TakeOverScreen } from './handover.tsx';
 import { HouseholdScreen, MissingScreen, PersonalScreen } from './household.tsx';
 import { InviteMadeScreen, InviteScreen } from './invite.tsx';
 import { JoinScreen } from './join.tsx';
 import { BLOCKED, READ_ONLY } from './messages.ts';
 import { handoverPath, invitePath, rotatePath, vaultPath, vaultRouteOf } from './navigation.ts';
+import type { OwnerScreensProps } from './owner-screens.tsx';
 import { MemberScreen, NamesScreen } from './people.tsx';
 import { ReviewScreen } from './review.tsx';
 import { RotateScreen } from './rotate.tsx';
@@ -60,6 +60,7 @@ export function HouseholdScreens({
   agentNoteOf,
   personalAgents,
   toPeople,
+  ownerScreens,
 }: {
   households: Households;
   state: HouseholdState;
@@ -86,6 +87,8 @@ export function HouseholdScreens({
   personalAgents: ReactNode;
   /** 運営者なら、「使える人」への道。ほかの人では null */
   toPeople: ReactNode;
+  /** オーナーが替わることの画面。別の塊から読む */
+  ownerScreens: (props: OwnerScreensProps) => ReactNode;
 }) {
   const { list, sending, invite, review, received, done } = state;
   // できたら、その保管庫の画面へ。申し込んだだけの保管庫は、まだ見えないので、その場で伝える
@@ -175,6 +178,15 @@ export function HouseholdScreens({
     ...{ ...common, household },
     onBack: backTo(vaultPath(household.id)),
   };
+  const enabled = known?.enabled === true;
+  const showsAgents = usesAgents || household.agentAccess;
+  const ownerScreen = (view: OwnerScreensProps['view']) =>
+    ownerScreens({
+      ...{ ...inside, view, enabled, showsAgents },
+      onEnded: () => {
+        goTo(vaultPath(household.id), { replace: true });
+      },
+    });
   if (reached === null && route) {
     if (route.screen === 'key' && isManager && ['open', 'check'].includes(household.keys)) {
       return <RotateScreen {...inside} key={household.id} />;
@@ -195,17 +207,19 @@ export function HouseholdScreens({
     const { handover } = household;
     if (route.screen === 'handover' && household.keys === 'open') {
       const heir = household.members.find(({ accountId }) => accountId === route.accountId);
-      const onEnded = () => {
-        goTo(vaultPath(household.id), { replace: true });
-      };
       if (isManager && heir && !heir.isSelf) {
-        return <HandOverScreen {...inside} key={heir.accountId} member={heir} onEnded={onEnded} />;
+        return ownerScreen({ screen: 'hand-over', member: heir });
       }
       if (heir?.isSelf && handover?.accountId === heir.accountId) {
-        return (
-          <TakeOverScreen {...inside} key={handover.id} handover={handover} onEnded={onEnded} />
-        );
+        return ownerScreen({ screen: 'take-over', handover });
       }
+    }
+    if (route.screen === 'successor' && isManager && household.keys === 'open') {
+      return ownerScreen({ screen: 'successor' });
+    }
+    const { successor } = household;
+    if (route.screen === 'takeover' && !isManager && successor?.isSelf) {
+      return ownerScreen({ screen: 'takeover', successor });
     }
     if (guest) {
       return (
@@ -228,7 +242,7 @@ export function HouseholdScreens({
           {...inside}
           key={member.accountId}
           member={member}
-          showsAgents={usesAgents || household.agentAccess}
+          showsAgents={showsAgents}
           onHandOver={() => {
             households.dismiss();
             goTo(handoverPath(household.id, member.accountId));
@@ -250,7 +264,8 @@ export function HouseholdScreens({
       canInvite={canInvite}
       unsent={unsentOf(household.id)}
       toUnsent={toUnsent}
-      showsAgents={usesAgents || household.agentAccess}
+      showsAgents={showsAgents}
+      enabled={enabled}
       agentNote={agentNoteOf(household.id)}
       onOpen={(to) => {
         households.dismiss();

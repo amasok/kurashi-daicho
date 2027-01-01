@@ -17,6 +17,12 @@ const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: stri
   },
   'take-over': { sending: 'オーナーを引き受けています', unknown: '引き受けたか' },
   'hand-over': { sending: 'オーナーを替えています', unknown: 'オーナーを替えたか' },
+  'choose-successor': {
+    sending: 'あとを頼む人を変えています',
+    unknown: 'あとを頼む人を変えたか',
+  },
+  'offer-takeover': { sending: '引き継ぎを申し出ています', unknown: '申し出たか' },
+  'complete-takeover': { sending: 'オーナーを引き継いでいます', unknown: 'オーナーになったか' },
   disband: { sending: '保管庫をなくしています', unknown: '保管庫をなくしたか' },
 };
 

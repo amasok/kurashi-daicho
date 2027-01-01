@@ -68,7 +68,9 @@ type Message = StoredHousehold['handoverMessages'][number];
 const messagesOf = (home: Home, to: Tab): Message[] =>
   home.handoverMessages
     .filter(({ accountId }) => accountId === to.accountId)
-    .map(({ term, managerId, keyVersion, content }) => ({ term, managerId, keyVersion, content }));
+    .map(({ term, managerId, keyVersion, content, takeover }) => ({
+      ...{ term, managerId, keyVersion, content, takeover },
+    }));
 
 /** 何も進んでいないことを見る。前のオーナーと版 1 の鍵のまま */
 function expectUnmoved(tab: Tab, id: string, owner: Tab) {
@@ -296,7 +298,7 @@ describe('譲る前の時点に戻した後の、端末ごと・タブごとの�
     });
   });
 
-  it('戻して確かめ直したオーナーの、譲ったのを見たほかの端末は、聞かれずに戻る', async () => {
+  it('戻して確かめ直したオーナーの、譲ったのを見たほかの端末は、1 度確かめると戻る', async () => {
     let second: Tab | undefined;
     let sessionOfSecond: Tab['browser']['server']['session'] = null;
     const made = await restored(async ({ aoi }) => {
@@ -314,7 +316,10 @@ describe('譲る前の時点に戻した後の、端末ごと・タブごとの�
     await confirm(made);
     first.browser.server.session = sessionOfSecond;
     await second.refresh();
-    expect(second.household.returned).toBeNull();
+    expect(second.household).toMatchObject({
+      ...{ keys: 'owner-returned', returned: { accountId: first.accountId } },
+    });
+    expect(await second.households.trustReturned(id, first.accountId)).toBeNull();
     await second.change({ kind: 'open' });
     expect(second.household).toMatchObject({ keys: 'open', role: 'manager', returned: null });
     expect(second.keysOf(id)).toMatchObject({

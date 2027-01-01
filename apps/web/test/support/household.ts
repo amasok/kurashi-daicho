@@ -4,10 +4,12 @@ import {
   MAX_JOINED_HOUSEHOLDS,
   MAX_OWNED_HOUSEHOLDS,
   type MemberRole,
+  TAKEOVER,
 } from '@torisetsu/domain/household';
 import { createHouseholds, type Households } from '../../src/contexts/household/index.ts';
 import {
   type Approval,
+  type Choice,
   type EndedHousehold,
   type FoundInvite,
   type Handover,
@@ -29,6 +31,7 @@ import {
   type StoredKeyPair,
   type StoredName,
   type StoredRoster,
+  type Takeover,
   type Versioned,
 } from '../../src/contexts/household/application/ports.ts';
 import type { Identity } from '../../src/contexts/identity/index.ts';
@@ -75,6 +78,9 @@ export interface Home {
   /** 譲る頼み */
   handover: { id: string; accountId: string; expiresAt: number; acceptedAt: number | null } | null;
   handoverMessages: (HandoverMessage & { accountId: string; request: string })[];
+  /** あとを頼む人。サーバーが覚えている値 */
+  successor: string | null;
+  takeover: StoredHousehold['takeover'];
   agentAccess: boolean;
   agentPeople: boolean;
   /** 「消したもの」のほかに、中身がある */
@@ -145,18 +151,22 @@ export class FakeHouseholdServer {
     };
     return {
       list: () =>
-        this.#answer('list', null, () => ({
-          enabled: this.enabled,
-          ended: this.ended.filter(
-            ({ accountId, id }) =>
-              accountId === accountOf() && !this.homesOf(accountId).some((home) => home.id === id),
-          ),
-          households: this.homesOf(accountOf())
-            .map((home) => this.#view(home, accountOf()))
-            .map((home) => this.tamper?.(home) ?? home),
-          received: this.#received(accountOf()),
-          contacts: this.contacts.get(accountOf()) ?? null,
-        })),
+        this.#answer('list', null, () => {
+          this.#cancelOffers(accountOf());
+          return {
+            enabled: this.enabled,
+            ended: this.ended.filter(
+              ({ accountId, id }) =>
+                accountId === accountOf() &&
+                !this.homesOf(accountId).some((home) => home.id === id),
+            ),
+            households: this.homesOf(accountOf())
+              .map((home) => this.#view(home, accountOf()))
+              .map((home) => this.tamper?.(home) ?? home),
+            received: this.#received(accountOf()),
+            contacts: this.contacts.get(accountOf()) ?? null,
+          };
+        }),
       events: (vaultId, since) =>
         this.#answer('events', { vaultId, since }, () =>
           this.#joined(accountOf(), vaultId).events.filter(({ createdAt }) => createdAt >= since),
@@ -320,6 +330,7 @@ export class FakeHouseholdServer {
           this.#note(home, accountId, 'role-changed', event);
           member.role = role;
           if (role === 'view' && home.handover?.accountId === accountId) home.handover = null;
+          if (role === 'view') this.#unchoose(home, accountId);
         });
       },
       setAgents: (vaultId, target, event, authKey) => {
@@ -399,6 +410,26 @@ export class FakeHouseholdServer {
         write('completeHandover', handover, authKey, () => {
           this.#handOver(accountOf(), vaultId, handover);
         }),
+      chooseSuccessor: (vaultId, choice, authKey) =>
+        write('chooseSuccessor', choice, authKey, () => {
+          this.#choose(accountOf(), vaultId, choice);
+        }),
+      requestTakeover: (vaultId, id, event, authKey) =>
+        write('requestTakeover', { id, event }, authKey, () => {
+          const accountId = accountOf();
+          const home = this.#joined(accountId, vaultId);
+          if (home.successor !== accountId) throw refused('not-allowed');
+          if (home.takeover?.id === id) return;
+          const again = (home.takeover?.requestedAt ?? 0) + TAKEOVER.interval;
+          if (!isCurrent(home) || this.time < again) throw refused('household-changed');
+          this.#note(home, accountId, 'takeover-requested', event);
+          const readyAt = home.managerId ? null : this.time + TAKEOVER.waitWithoutOwner;
+          home.takeover = { id, requestedAt: this.time, readyAt };
+        }),
+      completeTakeover: (vaultId, takeover, authKey) =>
+        write('completeTakeover', takeover, authKey, () => {
+          this.#takeOver(accountOf(), vaultId, takeover);
+        }),
     };
   }
 
@@ -410,6 +441,69 @@ export class FakeHouseholdServer {
     const { needsCheck, versionFloor } = { needsCheck: true, versionFloor: generation * 1000 };
     Object.assign(home, structuredClone(before), { needsCheck, versionFloor });
     Object.assign(home, { invites: [], directInvites: [], handover: null });
+  }
+
+  /** オーナーへの知らせのメールが送れた */
+  sendNotice(home: Home) {
+    if (!home.takeover?.id) throw new Error('申し出がない');
+    home.takeover = { ...home.takeover, readyAt: this.time + TAKEOVER.wait };
+  }
+
+  /** オーナーのアカウントが消えた */
+  loseOwner(home: Home) {
+    const at = home.members.findIndex((it) => it.accountId === home.managerId);
+    home.members.splice(at, 1);
+    Object.assign(home, { managerId: null, needsNewKey: true });
+  }
+
+  /** オーナーが一覧を受け取ると、申し出は取りやめになる */
+  #cancelOffers(accountId: string): void {
+    for (const home of this.homesOf(accountId)) {
+      if (home.managerId === accountId && home.takeover?.id) {
+        home.takeover = { ...home.takeover, id: null, readyAt: null };
+      }
+    }
+  }
+
+  #unchoose(home: Home, accountId: string): void {
+    if (home.successor === accountId) Object.assign(home, { successor: null, takeover: null });
+  }
+
+  #choose(managerId: string, vaultId: string, { keyVersion, accountId, roster }: Choice): void {
+    const home = this.#managed(managerId, vaultId);
+    if (isSame(home.roster?.content, roster.content)) return;
+    if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+    if (accountId !== (roster.successor ?? null)) throw refused('rejected');
+    this.#putRoster(home, roster);
+  }
+
+  #takeOver(accountId: string, vaultId: string, request: Takeover): void {
+    const home = this.#joined(accountId, vaultId);
+    const { id, keyVersion, term, messages, event } = request;
+    if (home.handoverMessages.some((it) => it.request === id)) return;
+    const readyAt = home.takeover?.readyAt ?? Infinity;
+    const isReady = readyAt <= this.time && this.time < readyAt + TAKEOVER.lifetime;
+    if (home.successor !== accountId || home.takeover?.id !== id || !isReady) {
+      throw refused('not-found');
+    }
+    if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+    const joined = home.members.map((it) => it.accountId).sort();
+    const told = messages.map((it) => it.accountId).sort();
+    if (!isCurrent(home) || told.join() !== joined.join()) throw refused('household-changed');
+    requireNext(home, home.term, term);
+    this.#note(home, accountId, 'taken-over', { ...event, keyVersion });
+    for (const message of messages) {
+      const to = message.accountId;
+      const roster = this.#rosterFor(home, to);
+      const keyWrap = home.members.find((it) => it.accountId === to)?.keyWrap ?? null;
+      if (!roster?.seal) throw refused('household-changed');
+      home.handoverMessages.push({
+        ...{ ...message, request: id, managerId: accountId, keyVersion, term },
+        takeover: structuredClone({ roster: { ...roster, seal: roster.seal }, keyWrap }),
+      });
+    }
+    Object.assign(home, { managerId: accountId, term, handover: null });
+    Object.assign(home, { invites: [], directInvites: [], successor: null, takeover: null });
   }
 
   #handOver(managerId: string, vaultId: string, request: Handover): void {
@@ -427,9 +521,13 @@ export class FakeHouseholdServer {
     requireNext(home, home.term, term);
     this.#note(home, accountId, 'handed-over', { ...event, keyVersion });
     home.handoverMessages.push(
-      ...messages.map((message) => ({ ...message, request: id, managerId, keyVersion, term })),
+      ...messages.map((message) => ({
+        ...{ ...message, request: id, managerId, keyVersion, term },
+        takeover: null,
+      })),
     );
     Object.assign(home, { managerId: accountId, term, handover: null });
+    Object.assign(home, { successor: null, takeover: null });
     Object.assign(home, { invites: [], directInvites: [] });
   }
 
@@ -463,6 +561,19 @@ export class FakeHouseholdServer {
   #putRoster(home: Home, roster: NewRoster, keyVersion = home.keyVersion): void {
     requireNext(home, home.roster?.version ?? 0, roster.version);
     home.roster = { ...structuredClone(roster), term: home.term, keyVersion };
+    const successor = roster.successor ?? null;
+    if (successor !== null) {
+      const chosen = home.members.find((it) => it.accountId === successor);
+      if (chosen?.role !== 'edit' || successor === home.managerId) {
+        throw refused('household-changed');
+      }
+    }
+    // 名簿を書くと、申し出は終わる。別の人にしたら、前の人の日時で待たせない
+    home.takeover =
+      home.takeover && home.successor === successor
+        ? { ...home.takeover, id: null, readyAt: null }
+        : null;
+    home.successor = successor;
   }
 
   #rosterFor(home: Home, accountId: string): StoredRoster | null {
@@ -487,6 +598,7 @@ export class FakeHouseholdServer {
     const [member] = home.members.splice(at, 1);
     home.handoverMessages = home.handoverMessages.filter((it) => it.accountId !== accountId);
     if (home.handover?.accountId === accountId) home.handover = null;
+    this.#unchoose(home, accountId);
     if (member && reason === 'left') {
       home.needsNewKey = true;
       home.left.push({ accountId, name: member.name });
@@ -572,7 +684,7 @@ export class FakeHouseholdServer {
       previousKeys: [],
       ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, left: [] },
       ...{ managerDetachedBy: null, hasProducts: false },
-      ...{ handover: null, handoverMessages: [] },
+      ...{ handover: null, handoverMessages: [], successor: null, takeover: null },
       ...{ agentAccess: false, agentPeople: false },
     });
   }
@@ -659,9 +771,10 @@ export class FakeHouseholdServer {
       handover: [managerId, home.handover?.accountId].includes(accountId) ? home.handover : null,
       handoverMessages: home.handoverMessages
         .filter((it) => it.accountId === accountId)
-        .map(({ term, managerId, keyVersion, content }) => ({
-          ...{ term, managerId, keyVersion, content },
+        .map(({ term, managerId, keyVersion, content, takeover }) => ({
+          ...{ term, managerId, keyVersion, content, takeover },
         })),
+      ...{ successor: home.successor, takeover: home.takeover },
       ...{ agentAccess: home.agentAccess, agentPeople: home.agentPeople },
       members: home.members.map((member) => ({
         ...{ accountId: member.accountId, name: member.name },
@@ -692,6 +805,13 @@ export class FakeHouseholdServer {
     return result;
   }
 }
+
+/** 名簿が、いまのオーナーの、いまの版の鍵のもので、サーバーの覚えている人と合う */
+const isCurrent = ({ roster, term, keyVersion, successor, needsCheck }: Home): boolean =>
+  !needsCheck &&
+  roster?.term === term &&
+  roster.keyVersion === keyVersion &&
+  roster.successor === successor;
 
 /** 次に書く版は、いまの版と下限の、大きいほうの次 */
 function requireNext({ versionFloor }: Home, before: number, next: number): void {

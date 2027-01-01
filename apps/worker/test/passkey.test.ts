@@ -12,6 +12,7 @@ import {
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { runDailyCleanUp } from '../src/app/daily.ts';
+import { runDaily } from './support/reset.ts';
 import { Authenticator, type Overrides, RP_ID } from './support/authenticator.ts';
 import {
   addPasskey,
@@ -509,6 +510,24 @@ describe('知らせのメール', () => {
     const { browser, account } = await register(new Server(settings), sent);
     await addPasskey(browser, account);
     expect(sent.map(({ headers }) => headers.has('Idempotency-Key'))).toEqual([false, true]);
+  });
+
+  it('引き継ぎのほかの知らせは、日が変わって送り直しても、同じ印のまま', async () => {
+    const sent = captureMail();
+    const settings = { APP_ENV: 'development', RESEND_API_KEY: 'k', EMAIL_SENDER: 's@example.com' };
+    const server = new Server(settings);
+    const { browser, account } = await register(server, sent);
+    const keys: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      // 運営者への知らせには、印がない
+      const key = new Request(input, init).headers.get('Idempotency-Key');
+      if (key) keys.push(key);
+      return Promise.resolve(new Response(null, { status: keys.length > 1 ? 200 : 500 }));
+    });
+    await addPasskey(browser, account);
+    const notice = await env.DB.prepare('SELECT id FROM notices').first<{ id: string }>();
+    await runDaily(server, server.time + 24 * HOUR);
+    expect(keys).toEqual([notice?.id, notice?.id]);
   });
 
   it('許可リストから外したアドレスには送らず、残しもしない', async () => {
