@@ -343,8 +343,8 @@ const isFor = ({ found }: PaidDividend, reason: UnpaidReason): boolean =>
 const lastMonthOf = ({ product }: ProductEntry): string =>
   bondOf(product.asset)?.maturesOn.slice(0, 7) ?? '9999-12';
 
-/** その年に入る予定。今年は、まだ入っていないものだけ。来年は、どの回も 1 度ずつ */
-function plannedIn({ entry, lots }: DividendRow, year: number, today: CalendarDate) {
+/** その年に入る予定を、持ち分ごとに。今年は、まだ入っていないものだけ。来年は、どの回も 1 度ずつ */
+export function plannedIn({ entry, lots }: DividendRow, year: number, today: CalendarDate) {
   const log = entry.product.dividendLog ?? [];
   const isNow = year === yearOf(today);
   return lots
@@ -354,5 +354,5 @@ function plannedIn({ entry, lots }: DividendRow, year: number, today: CalendarDa
         ? yearOf(nextPaidIn(dividend, log, today)) === year
         : inMonth(year, dividend.month) <= lastMonthOf(entry),
     )
-    .map(({ dividend: { month }, net }) => ({ month, net }));
+    .map(({ dividend: { month }, net }) => ({ entry, month, net }));
 }

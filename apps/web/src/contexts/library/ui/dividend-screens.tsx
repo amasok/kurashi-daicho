@@ -61,7 +61,7 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
 const SPACE = '\u3000';
 
 /** 「お金」の資産と同じ、選んだ保管庫と、選んだ人の、条件に当てはまる持ち分だけ */
-function useDividendRows({
+export function useDividendRows({
   library,
   state,
   today,
