@@ -190,10 +190,24 @@ describe('リマインダーの予定', () => {
   it('知らせ直す回数だけなら、回は変えない', () => {
     const edited = moved(todo({}), { again: 3 });
     expect(ok(undo(edited)).schedule).toEqual(todo({}).schedule);
+    // 細工した回数は、読めない予定になるので書き戻さない
+    expect(undo(moved(todo({ again: 60 }), { again: 3 }))).toBe('invalid');
   });
 });
 
 describe('数の上限と、つながり', () => {
+  it('ほかのリンクがあっても、消したリンクと、直したリンクを戻せる', () => {
+    const link = (number: number) => ({
+      ...{ id: id(300 + number), type: 'other', name: `資料${String(number)}` },
+      url: 'https://example.com/a',
+    });
+    const from: Product = { ...product, documents: [], links: [link(1), link(2), link(3)] };
+    const gone = write(from, { ...from, links: [link(1), link(3)] });
+    expect(all(gone).links).toEqual([link(1), link(3), link(2)]);
+    const renamed = write(from, { ...from, links: [link(1), { ...link(2), name: '別' }, link(3)] });
+    expect(all(renamed).links).toEqual(from.links);
+  });
+
   it('戻すと買った記録が上限を超えるなら、戻さない', () => {
     const purchase = (number: number) => ({
       ...{ id: id(1000 + number), on: date('2026-01-01'), price: 100 + number },

@@ -438,7 +438,9 @@ function scheduleOf(
   const timingOf = (each: object) =>
     without(each as Schedule, ['from', 'again', 'to', 'hidesText']);
   const isSame = current && isEqual(timingOf(schedule), timingOf(current));
-  return isSame ? { ...schedule, from: (current as Schedule).from } : restore(schedule, now);
+  const back = restore(schedule, now);
+  // 時刻が同じでも、知らせ直す回数などが読める値かは確かめる
+  return isSame && back !== 'invalid' ? { ...schedule, from: (current as Schedule).from } : back;
 }
 
 /** 確かめた時刻と、次の決算発表日。画面に「変わった」と出さないので、同じ種類なら、いまのものを残す */
@@ -576,7 +578,8 @@ function withAdded(
     case 'warranty':
       return product.warranties.length < MAX_WARRANTIES || 'too-many';
     case 'link':
-      return ((product.links ?? []).length < MAX_LINKS && checkLink(value)) || 'invalid';
+      if ((product.links ?? []).length >= MAX_LINKS) return 'too-many';
+      return checkLink(value) ? true : 'invalid';
     case 'deadline':
       return kindOf(product) === 'todo'
         ? 'invalid'
