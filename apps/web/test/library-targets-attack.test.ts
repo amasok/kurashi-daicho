@@ -210,6 +210,24 @@ describe('おかしなサーバー', () => {
     expect(moved?.targets).toBeUndefined();
   });
 
+  it('移した印が輪になっていても、止まって、その ID を付けない', async () => {
+    const [car, loop] = [crypto.randomUUID(), crypto.randomUUID()];
+    await place(personal, json('架空の保険', 'contract', linkedTo(car)));
+    const mark = (id: string, vaultId: string, productId: string) =>
+      ({
+        ...{ id, version: 2, changedAt: 1, deletedAt: null, record: null },
+        movedTo: { vaultId, productId },
+      }) as Parameters<FakeLibraryServer['place']>[0];
+    mine.place(mark(car, household.id, loop));
+    shared.place(mark(loop, personal.id, car));
+    const { library, device } = await phone();
+    expect(await library.move(find(library, '架空の保険'), household.id)).toBeNull();
+    await device.idle();
+    const [moved] = await plainsOf(household);
+    expect(moved?.name).toBe('架空の保険');
+    expect(moved?.targets).toBeUndefined();
+  });
+
   it('消耗品の車の移した先を、人と偽られても、人は付けない', async () => {
     const person = await place(household, json('はなこの控え', 'person'));
     const car = crypto.randomUUID();
