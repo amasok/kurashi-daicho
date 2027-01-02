@@ -41,6 +41,7 @@ export {
 } from './calendar-date.ts';
 export {
   canBeTargetOf,
+  carryTargets,
   changeTargets,
   isLinkedTo,
   isPersonTarget,
@@ -719,7 +720,7 @@ export {
   type Warranty,
   type WarrantyType,
 } from './product.ts';
-export { matchesSearch, searchKeys } from './search.ts';
+export { fold, matchesSearch, searchKeys } from './search.ts';
 export { unitKey } from './quantity.ts';
 export { isSameName, nameKey, similarTo } from './similar.ts';
 export {

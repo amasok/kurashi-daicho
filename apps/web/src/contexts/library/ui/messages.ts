@@ -1191,6 +1191,7 @@ export function showsAmount(conflict: Conflict): boolean {
  * @param own その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
  * @param other もう片方の記録
  * @param hidesAmounts 金額を隠す
+ * @param targetName 対象の名前。渡さないか分からなければ、付いているかだけを出す
  */
 export function sideText(
   conflict: Conflict,
@@ -1198,6 +1199,7 @@ export function sideText(
   own: Named = {},
   other: Named = {},
   hidesAmounts = false,
+  targetName?: (id: string) => string | undefined,
 ): string {
   const amountText = hidesAmounts ? () => HIDDEN_AMOUNT : priceText;
   const countText = (text: string) => (hidesAmounts ? HIDDEN_COUNT : text);
@@ -1311,8 +1313,10 @@ export function sideText(
         ? benefitText(benefit, own.asset ?? other.asset, amountText, countText)
         : 'なし';
     }
-    case 'target':
-      return conflict[side] ? '付いている' : '付いていない';
+    case 'target': {
+      const target = conflict[side];
+      return target ? (targetName?.(target.id) ?? '付いている') : '付いていない';
+    }
     case 'schedule':
       return scheduleSummary(conflict[side]);
     case 'picture':

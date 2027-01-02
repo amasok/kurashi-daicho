@@ -1,13 +1,22 @@
-import { type Product, type ProductFile, replaceFiles } from '@torisetsu/domain/library';
+import {
+  canBeTargetOf,
+  carryTargets,
+  kindOf,
+  type Product,
+  type ProductFile,
+  replaceFiles,
+  targetOf,
+} from '@torisetsu/domain/library';
 import type { Bytes } from '@torisetsu/crypto';
 import { type FileShelf, toUnsent } from './files.ts';
 import { BEFORE_MOVE, heldMark, written } from './held.ts';
 import { idFrom } from './ids.ts';
 import { decide, fileIdsOf, isPending, isReadable, withoutPending } from './outbox.ts';
+import { movedToOf } from './placing.ts';
 import type { LibraryStore, MovedTo, Pending, ProductState } from './ports.ts';
 import { resealRecord, sealRecord } from './records.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
-import { editable, EMPTY, hasUnread, opened, type Shelf, type Shown } from './shelf.ts';
+import { editable, EMPTY, hasUnread, latestOf, opened, type Shelf, type Shown } from './shelf.ts';
 import type { MovedHow, WriteProblem } from './state.ts';
 
 export interface MovingPlace {
@@ -24,7 +33,25 @@ export interface SealedMove {
 }
 
 /**
- * 記録の中身を変えずに、移す先の鍵で暗号化し直す。移した先の ID は、同じ版と同じ移す先からは、いつも
+ * 契約と消耗品の対象を、同じ保管庫へ移した記録に付け替え、ほかは外す。移した先の ID はサーバーが返すので、
+ * そこに対象になれる記録があると、この端末で確かめられたときだけ付け替える
+ */
+export function withTargetsIn(product: Product, from: Shelf, to: Shelf): Product {
+  if (from === to) return product;
+  return carryTargets(product, (id) => {
+    const shown = from.products().get(id);
+    const movedTo = shown && movedToOf(shown);
+    if (movedTo?.vaultId !== to.vault.id) return undefined;
+    const there = to.products().get(movedTo.productId);
+    const arrived = there && latestOf(there)?.product;
+    return arrived && canBeTargetOf(kindOf(product), arrived)
+      ? targetOf(movedTo.productId, arrived)
+      : undefined;
+  });
+}
+
+/**
+ * 対象のほかは中身を変えずに、移す先の鍵で暗号化し直す。移した先の ID は、同じ版と同じ移す先からは、いつも
  * 同じものを作る。応答が届かずに送り直しても、2 度押しても、記録は 1 つになる
  * @param seen 画面に出している版
  * @param withPrices ID が変わると、値段の記録から引けなくなるので、見えている値段を記録に写す
@@ -48,7 +75,7 @@ export async function sealMove(
   const productId = await idFrom(
     [from.vault.id, id, version, generation, to.vault.id].map(String).join(' '),
   );
-  const product = withPrices(held);
+  const product = withTargetsIn(withPrices(held), from, to);
   // 送信待ちを通らずに送る
   if (!isReadable(product)) return 'unreadable';
   const sealed =
@@ -176,10 +203,12 @@ export async function carryOver(
       return giveUp('not-kept');
     }
   }
-  const product = replaceFiles(mine, replaced);
+  // 移した先で付いている対象を、前の保管庫の ID で上書きしないように、元も同じに付け替える
+  const product = withTargetsIn(replaceFiles(mine, replaced), from.shelf, to.shelf);
   // 読めない形に付け替えると、元も消えて、変更を開けなくなる
   if (!isReadable(product)) return giveUp('unreadable');
-  const before = pending.review ? null : editable(shown.contents.base);
+  const base = pending.review ? null : editable(shown.contents.base);
+  const before = base && withTargetsIn(base, from.shelf, to.shelf);
   const { vault } = to.shelf;
   const { generation } = target.copy;
   const next: Pending = {

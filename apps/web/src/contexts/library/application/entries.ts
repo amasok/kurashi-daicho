@@ -20,6 +20,8 @@ import {
   type StockSplitProblem,
   writtenDueSplits,
   addTrade,
+  changeTargets,
+  isLinkedTo,
   type AssetProblem,
   type AssetProfile,
   type Benefit,
@@ -463,6 +465,14 @@ export function createEntries({
       change(productId, 'history', seen, (product) =>
         replaceHistory(product, withinKind(product, entry, seen), now()),
       ),
+
+    /** なくなった対象を外す。付いている対象を選び直すのは、編集の画面で行う */
+    removeTarget: (productId: string, targetId: string): Result =>
+      amend(productId, (product) => {
+        if (!isLinkedTo(product, targetId)) return 'changed';
+        const changed = changeTargets(product, { remove: [targetId] }, now());
+        return typeof changed === 'string' ? 'invalid' : changed;
+      }),
 
     /** 「人」に、前の画面で入れたメモを消す */
     removeNote: (productId: string, seen: string): Result =>

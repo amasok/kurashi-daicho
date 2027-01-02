@@ -373,3 +373,51 @@ describe('期限', () => {
     await expect(compose()).resolves.toBeNull();
   });
 });
+
+describe('契約に添える対象', () => {
+  const [CAR, HOME, GONE] = [1, 2, 3].map(
+    (each) => `${String(each).repeat(8)}-0000-4000-8000-000000000000`,
+  ) as [string, string, string];
+  const contract = (...targets: string[]): Product =>
+    car({ name: '遠隔操作アプリ', kind: 'contract', targets: targets.map((id) => ({ id })) });
+  const titleWith = async (...targets: string[]) => {
+    await put(MINE, 'contract', contract(...targets));
+    dueToday(`${MINE} contract`);
+    return (await compose())?.title;
+  };
+
+  it('呼び名を優先して、はじめの対象と、残りの数を添える。開くのは 1 つだけ', async () => {
+    await put(MINE, CAR, car({ kind: 'car', nickname: 'ファミリーカー' }));
+    await put(MINE, HOME, { ...base, kind: 'home', name: '架空の家' });
+    copy.mockClear();
+    expect(await titleWith(CAR, HOME)).toBe(
+      '遠隔操作アプリ（ファミリーカー ほか 1 件）の車検の期限が近づいています',
+    );
+    expect(copy.mock.calls.map(([, , id]) => id)).toEqual(['contract', CAR]);
+  });
+
+  it('手放した対象は添える', async () => {
+    await put(MINE, CAR, car({ kind: 'car', disposedOn: TODAY }));
+    expect(await titleWith(CAR)).toContain('遠隔操作アプリ（あおぞら号）');
+  });
+
+  it('消したか、ないか、違う保管庫か、対象になれない種類なら、契約の名前だけを出す', async () => {
+    await put(MINE, CAR, car({ kind: 'car', deletedAt: 1 }));
+    await put(SHARED, HOME, car({ kind: 'car' }));
+    const ASSET = crypto.randomUUID();
+    await put(MINE, ASSET, { ...base, kind: 'asset', name: '架空の株' });
+    for (const id of [CAR, HOME, ASSET, GONE]) {
+      expect(await titleWith(id)).toBe('遠隔操作アプリの車検の期限が近づいています');
+    }
+  });
+
+  it('対象を読むのに失敗しても、契約の名前は出す', async () => {
+    await put(MINE, 'contract', contract(CAR));
+    dueToday(`${MINE} contract`);
+    const found = await compose({
+      copy: (account, vault, id) =>
+        id === CAR ? Promise.reject(new Error('読めない')) : copy(account, vault, id),
+    });
+    expect(found?.title).toBe('遠隔操作アプリの車検の期限が近づいています');
+  });
+});

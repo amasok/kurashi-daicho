@@ -1,5 +1,14 @@
 import type { CurrentSignalsResponse } from '@torisetsu/contract/reminder';
-import { dateInJapan, isVisible, kindOf, oneLine, type Product } from '@torisetsu/domain/library';
+import {
+  canBeTargetOf,
+  dateInJapan,
+  isVisible,
+  kindOf,
+  nameWithTarget,
+  oneLine,
+  type Product,
+  targetIdsOf,
+} from '@torisetsu/domain/library';
 import { latestRound, namesDueToday, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { ProductState } from '../../contexts/library/application/ports.ts';
 import {
@@ -68,7 +77,16 @@ export async function composeNotice(ports: NoticePorts): Promise<Notice | null> 
   return { title, body: body.join('\n') };
 }
 
-type Open = (vaultId: string, id: string, version?: number) => Promise<Product | null>;
+type Open = (
+  vaultId: string,
+  id: string,
+  options?: {
+    /** 渡せば、この版のときだけ開く */
+    readonly version?: number;
+    /** 手放したものも開く。消したものは開かない */
+    readonly disposed?: boolean;
+  },
+) => Promise<Product | null>;
 
 type UsableVaults = ReadonlyMap<string, OpenedVault>;
 
@@ -85,7 +103,7 @@ const usableVaults = ({ vaults, view }: OpenDevice, answer: CurrentSignalsRespon
 
 function opener(ports: NoticePorts, { accountId }: OpenDevice, usable: UsableVaults): Open {
   const keys = new Map<string, Promise<RecordVault>>();
-  return async (vaultId, id, version) => {
+  return async (vaultId, id, { version, disposed = false } = {}) => {
     const vault = usable.get(vaultId);
     if (!vault) return null;
     const state = await ports.copy(accountId, vaultId, id);
@@ -96,7 +114,8 @@ function opener(ports: NoticePorts, { accountId }: OpenDevice, usable: UsableVau
     const opened = await openRecord(await key, id, state);
     if (opened?.status !== 'editable') return null;
     const { product } = opened;
-    return product.deletedAt === undefined && product.disposedOn === undefined ? product : null;
+    const isUsable = product.deletedAt === undefined;
+    return isUsable && (disposed || product.disposedOn === undefined) ? product : null;
   };
 }
 
@@ -118,7 +137,7 @@ async function reminderLines(
   // 開かないもののうち、「やった」を押したものは、まだ済んでいないとは言えないので数えない
   let others = ringing.slice(MAX_OPENED).filter(({ key }) => !isUnsent(key)).length;
   for (const { vaultId, id, version, key } of ringing.slice(0, MAX_OPENED)) {
-    const product = await open(vaultId, id, version).catch(() => null);
+    const product = await open(vaultId, id, { version }).catch(() => null);
     const found = product && view ? readReminder(product, accountId, now()) : null;
     const done = Math.max(view?.done[key] ?? 0, view?.unsent[key] ?? 0);
     if (found && found.round <= done) continue;
@@ -158,7 +177,7 @@ async function deadlineLines(
     const product = await open(vaultId, id).catch(() => null);
     const found = product ? namesDueToday(product, now()) : [];
     if (product && found.length > 0) {
-      const owner = textOf(product.nickname ?? product.name);
+      const owner = await ownerOf(product, (target) => open(vaultId, target, { disposed: true }));
       names.push(...found.flatMap((name) => nameLine(owner, textOf(name))));
     } else hasMore = true;
   }
@@ -169,6 +188,25 @@ async function deadlineLines(
     ...names.slice(0, MAX_OPENED),
     ...(hasMore ? ['期限の近いものが、ほかにもあります'] : []),
   ];
+}
+
+/**
+ * 期限のある記録の名前。契約と消耗品には、対象を添える。控えを開くのは、はじめの対象 1 つだけ。開けないか、
+ * 消してあれば添えない。残りの対象は、開かずに数だけを数える
+ */
+async function ownerOf(
+  product: Product,
+  open: (targetId: string) => Promise<Product | null>,
+): Promise<string | null> {
+  const owner = textOf(product.nickname ?? product.name);
+  const [first, ...others] = targetIdsOf(product);
+  if (owner === null || first === undefined) return owner;
+  const target = await open(first).catch(() => null);
+  const name =
+    target && canBeTargetOf(kindOf(product), target)
+      ? textOf(target.nickname ?? target.name)
+      : null;
+  return name === null ? owner : nameWithTarget(owner, { name }, others.length);
 }
 
 const nameLine = (owner: string | null, name: string | null): string[] =>

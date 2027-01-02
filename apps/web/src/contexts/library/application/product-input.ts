@@ -6,6 +6,8 @@ import {
   type Asset,
   type CalendarDate,
   careId,
+  changeTargets,
+  type ContractTarget,
   type Cancellation,
   dateInJapan,
   type Deadline,
@@ -157,6 +159,8 @@ export interface ProductInput {
   readonly schedule: ScheduleInput;
   /** 資産の、銘柄のこと */
   readonly asset: AssetFields;
+  /** 契約と消耗品の、対象 */
+  readonly targets: readonly ContractTarget[];
   /** 直すときは null */
   readonly first: FirstEntries | null;
 }
@@ -245,6 +249,7 @@ export function toInput(product: Product | null): ProductInput {
     standard: quantityInput(product?.standard),
     schedule: scheduleInput(product?.schedule),
     asset: assetFields(product?.asset),
+    targets: accepts(kind, 'targets') ? (product?.targets ?? []) : [],
     first: null,
   };
 }
@@ -351,12 +356,22 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     scheduled && accepts(kind, 'purchases') ? withSupply(scheduled, input, !base, now) : scheduled;
   const entire =
     supplied && accepts(kind, 'asset') ? withHolding(supplied, input, !base, now) : supplied;
+  const linked = entire && accepts(kind, 'targets') ? withTargets(entire, input, now) : entire;
   // ドルの支払いがあるのに、前の版でも読める形にしてしまわない
-  const formatted = entire && withFormat(entire);
+  const formatted = linked && withFormat(linked);
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
   return formatted && parseProduct(JSON.stringify(formatted)).status === 'editable'
     ? settled(markSeen(formatted))
     : null;
+}
+
+/** 直す前から変わった対象だけを、足すか外す */
+function withTargets(product: Product, { targets }: ProductInput, now: number): Product | null {
+  const remove = (product.targets ?? []).flatMap(({ id }) =>
+    targets.some((target) => target.id === id) ? [] : [id],
+  );
+  const changed = changeTargets(product, { add: targets, remove }, now);
+  return typeof changed === 'string' ? null : changed;
 }
 
 function withSchedule(product: Product, input: ScheduleInput, now: number): Product | null {

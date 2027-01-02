@@ -1,19 +1,19 @@
 import { deletedDocuments, type Product, withoutExpired } from '@torisetsu/domain/library';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Library } from '../application/library.ts';
 import {
   canMove,
   type LibraryState,
   type ProductEntry,
   type VaultChoice,
-  vaultOf,
   writableVaults,
 } from '../application/state.ts';
-import { isTodo } from '../application/lists.ts';
+import { cutLinks } from '../application/target-links.ts';
 import { usePanel } from './sections.tsx';
 import { EntryPanel, Radios, useEntryForm } from './fields.tsx';
 import {
   arrivedText,
+  calledName,
   moveProblemText,
   movedText,
   seenAfterText,
@@ -22,21 +22,62 @@ import {
   vaultName,
 } from './messages.ts';
 
+/** はじめから名前を出す数 */
+const SHOWN_NAMES = 3;
+
 const MISTAKES = { vault: 'いまとは違う保管庫を選んでください。' };
 
-/** 一覧で選べるもの。消したものは、戻してから移す */
-export const isMovable = (state: Pick<LibraryState, 'vaults'>, entry: ProductEntry): boolean => {
-  const vault = vaultOf(state, entry);
-  // リマインダーは、知らせる相手が変わるので移せない
-  return vault !== undefined && !isTodo(entry) && canMove(entry, vault);
+/** 「車」「家」ほか 2 件 */
+const namesOf = (entries: readonly ProductEntry[]): string => {
+  const rest = entries.length - SHOWN_NAMES;
+  const names = entries.slice(0, SHOWN_NAMES).map(({ product }) => `「${calledName(product)}」`);
+  return `${names.join('')}${rest > 0 ? `ほか ${String(rest)} 件` : ''}`;
 };
+
+/** 移すと切れる、契約と消耗品のひも付け */
+function CutNote({
+  state,
+  entries,
+  to,
+}: {
+  state: LibraryState;
+  entries: readonly ProductEntry[];
+  to: VaultChoice;
+}) {
+  const { targets, unnamed, contracts, supplies } = useMemo(
+    () => cutLinks(state, entries, to.id),
+    [state, entries, to.id],
+  );
+  const left = [
+    contracts.length > 0 && (['契約', `続いている契約${namesOf(contracts)}`] as const),
+    supplies.length > 0 && (['消耗品', `使っている消耗品${namesOf(supplies)}`] as const),
+  ].filter((each) => each !== false);
+  return (
+    <>
+      {targets.length > 0 && (
+        <p>
+          対象の{namesOf(targets)}
+          とのひも付けは外れます。先に対象を同じ保管庫へ移すと、付いたまま移せます。
+        </p>
+      )}
+      {unnamed > 0 && <p>消したか見つからない対象 {unnamed} 件とのひも付けも外れます。</p>}
+      {left.map(([kind, text]) => (
+        <p key={kind}>
+          {text}は移らず、ひも付けが切れます。{kind}も後から同じ保管庫へ移せば、つながります。
+        </p>
+      ))}
+    </>
+  );
+}
 
 /** 移すと、だれが見られなくなり、だれが見られるようになるか */
 function Audience({
+  state,
   from,
   to,
   entries,
 }: {
+  state: LibraryState;
   from: readonly VaultChoice[];
   to: VaultChoice;
   entries: readonly ProductEntry[];
@@ -52,6 +93,7 @@ function Audience({
       {!to.isPersonal && hasDeleted && (
         <p>消したばかりの書類も一緒に移るので、戻せる間は、この人たちにも見えます。</p>
       )}
+      <CutNote state={state} entries={entries} to={to} />
     </div>
   );
 }
@@ -160,7 +202,7 @@ function MovePanel({
         field={form.field('vault')}
         onChange={setChosen}
       />
-      {to && <Audience from={[vault]} to={to} entries={[entry]} />}
+      {to && <Audience state={state} from={[vault]} to={to} entries={[entry]} />}
     </EntryPanel>
   );
 }
@@ -232,7 +274,9 @@ export function MoveChosen({
         field={form.field('vault')}
         onChange={onChoose}
       />
-      {to && !running && moving.length > 0 && <Audience from={from} to={to} entries={moving} />}
+      {to && !running && moving.length > 0 && (
+        <Audience state={state} from={from} to={to} entries={moving} />
+      )}
       <p role="status" className="aside">
         {running
           ? `${String(running.all)} 件のうち ${String(running.done)} 件を移しました。`

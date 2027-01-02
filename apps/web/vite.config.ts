@@ -178,6 +178,12 @@ function pushScript(): Plugin {
   };
 }
 
+/** 2 つの塊で使うものの名前。bundler が付ける、中の 1 つのファイルの名前から引く */
+const SHARED_CHUNKS: Partial<Record<string, string>> = {
+  'agent-settings': 'household-parts',
+  'warranty-choice': 'photo-parts',
+};
+
 export default defineConfig({
   publicDir,
   define: {
@@ -194,11 +200,11 @@ export default defineConfig({
         about: resolve(import.meta.dirname, 'about/index.html'),
       },
       output: {
-        // 2 つの塊で使うものは、bundler が別の塊に分ける。記録の画面とお金の分と、設定からとオーナーの替わる
-        // 画面の分の 2 つ。中の 1 つのファイルの名前が付くので、分かる名前に替える。中身が変わって名前が
+        // 2 つの塊で使うものは、bundler が別の塊に分ける。記録の画面とお金の分と、記録の画面と写真の分と、
+        // 設定からとオーナーの替わる画面の分の 3 つ。中の 1 つのファイルの名前が付くので、分かる名前に替える。中身が変わって名前が
         // ずれたら、tools/bundle のテストで分かる (docs/design.md の「後から読む画面」)
         chunkFileNames({ isDynamicEntry, name }) {
-          const shared = name === 'agent-settings' ? 'household-parts' : 'shared-screens';
+          const shared = SHARED_CHUNKS[name] ?? 'shared-screens';
           return `assets/${isDynamicEntry ? '[name]' : shared}-[hash].js`;
         },
         // 紹介のページだけで使うものは 1 つの場所に集め、下の globIgnores で端末に置かない

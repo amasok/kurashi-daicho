@@ -48,6 +48,7 @@ import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
 import { askedPath, editPath } from './navigation.ts';
+import { Related, StillRunning, Targets } from './related.tsx';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
@@ -124,6 +125,7 @@ export function ProductScreen({
       onDone={() => {
         setMoved(partingOf(product).moved);
       }}
+      notice={<StillRunning entries={state.entries} target={entry} Link={navigation.Link} />}
     />
   );
   /** 満期の来た債券。することがあるので、上に出す */
@@ -232,6 +234,7 @@ export function ProductScreen({
           ) : (
             <AssetSections {...sections} countsBenefits={state.countsBenefits} />
           ))}
+        <Targets {...sections} state={state} />
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         {(!isAsset || product.deadlines !== undefined) && <Deadlines {...sections} />}
@@ -239,6 +242,7 @@ export function ProductScreen({
         <CarLogLink {...sections} />
         {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
+        <Related {...sections} entries={state.entries} />
         <Payments {...sections} />
         {((accepts(kind, 'cancellation') && !disposed) || product.cancellation !== undefined) && (
           <CancellationNote cancellation={product.cancellation} viewOnly={viewOnly} />

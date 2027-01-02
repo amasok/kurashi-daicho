@@ -1,6 +1,7 @@
-import { markItemChecked } from './agent-mark.ts';
+import { withBeforeId } from './agent-before.ts';
+import { markItemChecked, uncheckedItems } from './agent-mark.ts';
 import { without } from './entries.ts';
-import { itemKey } from './items.ts';
+import { itemKey, listOfKey } from './items.ts';
 import { accepts, type Kind, kindOf } from './kinds.ts';
 import { type ContractTarget, MAX_TARGETS, type NewerProduct, type Product } from './product.ts';
 
@@ -72,6 +73,46 @@ export function changeTargets(
     ...without(marked, ['targets']),
     ...(targets.length > 0 && { targets }),
     editedAt: now,
+  };
+}
+
+/**
+ * 別の保管庫へ移すとき、対象の ID を付け替える。付け替える先のないものは外す。人が直したのではないので、
+ * `editedAt` は変えない。エージェントの印と前の内容が指す ID も、一緒に替える
+ * @param arrivedAt 移した先の対象。`targetOf` で作ったもの。なければ undefined
+ * @returns 何も変わらなければ、渡した記録のまま
+ */
+export function carryTargets(
+  product: Product,
+  arrivedAt: (id: string) => ContractTarget | undefined,
+): Product {
+  if (!accepts(kindOf(product), 'targets')) return product;
+  const before = product.targets ?? [];
+  // エージェントが外して、まだ確かめていないものも入れる。戻したときに、前の保管庫の ID が付かないように
+  const marked = uncheckedItems(product).flatMap((key) =>
+    listOfKey(key) === 'target' ? [key.slice(key.indexOf(':') + 1)] : [],
+  );
+  const ids = [...new Set([...before.map(({ id }) => id), ...marked])];
+  const arrived = new Map(ids.map((id) => [id, arrivedAt(id)]));
+  if (ids.every((id) => arrived.get(id)?.id === id)) return product;
+  const carried = ids.reduce((each, id) => {
+    const to = arrived.get(id);
+    if (!to) return markItemChecked(each, itemKey('target', id));
+    if (!each.agent || to.id === id) return each;
+    const [old, fresh] = [itemKey('target', id), itemKey('target', to.id)];
+    const unchecked = each.agent.unchecked.map((key) => (key === old ? fresh : key));
+    const mark = withBeforeId(each.agent, 'target', id, to.id);
+    return { ...each, agent: { ...mark, unchecked: [...new Set(unchecked)] } };
+  }, product);
+  const targets = new Map(
+    before.flatMap((target) => {
+      const to = arrived.get(target.id);
+      return to ? [[to.id, to.id === target.id ? target : to] as const] : [];
+    }),
+  );
+  return {
+    ...without(carried, ['targets']),
+    ...(targets.size > 0 && { targets: [...targets.values()] }),
   };
 }
 

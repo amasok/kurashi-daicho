@@ -18,6 +18,7 @@ import type { Overlap, ProductEntry, WriteProblem } from '../application/state.t
 import { useAmountsHidden } from './amount.tsx';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
+import { useTargetName } from './target-name.ts';
 import {
   agentName,
   calledName,
@@ -130,6 +131,7 @@ export function OverlapPicker({
   /** 隠したままでは、どちらを残すか決められない。ここだけで見られるようにする */
   const [revealed, setRevealed] = useState(false);
   const hidesAmounts = useAmountsHidden() && !revealed;
+  const targetName = useTargetName();
   const name = useId();
   const form = useRef<HTMLFormElement>(null);
   const conflict = conflicts[index];
@@ -212,6 +214,7 @@ export function OverlapPicker({
                         option === 'mine' ? mine : theirs,
                         option === 'mine' ? theirs : mine,
                         hidesAmounts,
+                        targetName,
                       )}
                     </strong>
                     <span>

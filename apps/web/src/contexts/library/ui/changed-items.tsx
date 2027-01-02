@@ -4,6 +4,7 @@ import { uncheckedText, UNDO_PROBLEMS } from './messages.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { roundOfKey, undoGroups } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo } from 'react';
+import { useTargetName } from './target-name.ts';
 import { UndoButton, type UndoProps } from './undo.tsx';
 
 /** はじめから出す数。毎日の更新で増えても、「合っています」まで遠くならないようにする */
@@ -21,7 +22,11 @@ export function ChangedItems({
   /** 1 つの組だけを戻すボタンを出す */
   undo: UndoProps;
 }) {
-  const { rows, unknown, unreadable, isNew } = changedRows(product, useAmountsHidden());
+  const { rows, unknown, unreadable, isNew } = changedRows(
+    product,
+    useAmountsHidden(),
+    useTargetName(),
+  );
   // 足さずに済ませた再投資には、前の内容がない
   const hasUnknown = unknown.some((key) => roundOfKey(key) === undefined);
   const named = [...unknown, ...unreadable];

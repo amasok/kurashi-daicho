@@ -4,6 +4,7 @@ import { addedByAgent, editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { undone } from './agent-undo.ts';
 import {
   canBeTargetOf,
+  carryTargets,
   changeTargets,
   isLinkedTo,
   linkingKindsOf,
@@ -213,4 +214,37 @@ it('契約の名前に、対象を添える。呼び名があれば呼び名', (
   expect(nameWithTarget('保険', { ...car, nickname: '白い車' }, 1)).toBe(
     '保険（白い車 ほか 1 件）',
   );
+});
+
+describe('別の保管庫へ移す', () => {
+  const agent = (unchecked: string[], items: object[] = []) => ({
+    ...{ name: '架空のエージェント', at: 5, action: 'edited' as const, unchecked },
+    before: { at: 5, items },
+  });
+
+  it('付け替える先のあるものだけを残す。何も変わらなければ、同じ記録を返す', () => {
+    const product = linked(1, 2, 3);
+    const carried = carryTargets(product, (each) => (each === id(2) ? { id: id(9) } : undefined));
+    expect(carried).toEqual({ ...CONTRACT, targets: [{ id: id(9) }] });
+    expect(carryTargets(product, () => undefined)).toEqual(CONTRACT);
+    expect(carryTargets(product, (each) => ({ id: each }))).toBe(product);
+    expect(carryTargets(CONTRACT, () => undefined)).toBe(CONTRACT);
+  });
+
+  it('2 つが同じ記録に付け替わっても、1 つにする', () => {
+    expect(ids(carryTargets(linked(1, 2), () => ({ id: id(9) })))).toEqual([id(9)]);
+  });
+
+  it('エージェントが外した対象を、移した後で元に戻すと、移した先の ID で付く', () => {
+    const removed: Product = {
+      ...CONTRACT,
+      agent: agent([`target:${id(1)}`], [{ key: `target:${id(1)}`, value: { id: id(1) } }]),
+    };
+    const carried = carryTargets(removed, () => ({ id: id(9) }));
+    const back = undone(carried, carried, [`target:${id(9)}`], 7, (schedule) => schedule);
+    if (typeof back === 'string') throw new Error(back);
+    expect(ids(back)).toEqual([id(9)]);
+    // 移らなかったものは、戻せることにしない
+    expect(uncheckedItems(carryTargets(removed, () => undefined))).toEqual([]);
+  });
 });

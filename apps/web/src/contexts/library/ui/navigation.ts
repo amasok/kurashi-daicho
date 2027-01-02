@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
+import type { LinkingKind } from '@torisetsu/domain/library';
 import type { FixPlace } from '../application/missing.ts';
 
 /** 画面の移り方。app/ が決めて渡す */
@@ -75,6 +76,13 @@ const optional = <Value extends string>(pattern: string): Part<Value | undefined
   write: (value) => value,
 });
 
+/** その記録に付けて足せる種類 */
+const LINKING: Part<LinkingKind> = {
+  pattern: 'contract|supply',
+  read: (found) => found as LinkingKind,
+  write: (value) => value,
+};
+
 type Parts = Readonly<Record<string, Part<unknown>>>;
 interface Screen<P extends Parts = Parts> {
   /** `:名前` は、`parts` の同じ名前のもの */
@@ -128,6 +136,8 @@ const SCREENS = {
   new: form('/products/new/:kind', { kind: optional<'asset'>('asset') }),
   product: view(RECORD, ID),
   edit: form(`${RECORD}/edit`, ID),
+  /** この記録を対象にした、契約か消耗品の登録 */
+  'new-linked': form(`${RECORD}/add/:kind`, { ...ID, kind: LINKING }),
   /** 重なった変更の、残すほうを選ぶ画面 */
   overlap: form(`${RECORD}/overlap`, ID),
   picture: form(`${RECORD}/picture`, ID),
@@ -281,6 +291,9 @@ export const UNSENT_PATH = pathTo('unsent', {});
 
 export const productPath = (id: string): string => pathTo('product', { id });
 export const editPath = (id: string): string => pathTo('edit', { id });
+/** 契約か消耗品を、この記録を対象にして登録する画面 */
+export const newLinkedPath = (id: string, kind: LinkingKind): string =>
+  pathTo('new-linked', { id, kind });
 export const overlapPath = (id: string): string => pathTo('overlap', { id });
 export const picturePath = (id: string): string => pathTo('picture', { id });
 export const vehiclePath = (id: string): string => pathTo('vehicle', { id });

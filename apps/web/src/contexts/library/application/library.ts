@@ -5,6 +5,7 @@ import {
   writtenDueSplits,
   accepts,
   type CalendarDate,
+  carryTargets,
   DELETED_LIFETIME,
   type Disposal,
   documentsInUse,
@@ -15,6 +16,7 @@ import {
   type Product,
   type ProductFile,
   sameContent,
+  targetIdsOf,
   withAskedQuotes,
   withShownQuotes,
 } from '@torisetsu/domain/library';
@@ -1749,10 +1751,11 @@ export function createLibrary(ports: LibraryPorts) {
     const result = await write<Refusal>(
       accountId,
       id,
-      async (found, _shelved, { vault, checkedAt }) => {
+      async (found, _shelved, shelf) => {
+        const { vault, checkedAt } = shelf;
         const shown = found ?? { ...BLANK, id, contents: EMPTY };
         const latest = latestOf(shown);
-        let next = product;
+        let next: Product;
         if (hasUnread(shown) || (shown.pending && !latest) || latest?.status === 'newer') {
           return fail('locked');
         }
@@ -1779,6 +1782,13 @@ export function createLibrary(ports: LibraryPorts) {
           const refused = saveProblem(queued, product, start);
           return refused ? fail(refused) : { put: [queued] };
         } else if (start || shown.copy) return { status: 'gone' };
+        else {
+          // 消えていたものを登録し直すときは、保管庫が替わることがある
+          const products = shelf.products();
+          next = carryTargets(product, (target) =>
+            products.has(target) ? product.targets?.find((each) => each.id === target) : undefined,
+          );
+        }
         const queued = await enqueue(vault, shown, next);
         const refused = saveProblem(queued, next, theirs);
         return refused ? fail(refused) : { put: [queued] };
@@ -2135,10 +2145,18 @@ export function createLibrary(ports: LibraryPorts) {
       let problem: WriteProblem | null = null;
       let isStopped = !mine;
       if (entries.some(({ waiting }) => waiting)) await send();
-      for (const entry of entries) {
+      // 対象を先に移す。契約と消耗品は、移した先の記録につなぎ直せる
+      const links = (entry: ProductEntry) => accepts(kindOf(entry.product), 'targets');
+      const ordered = [...entries.filter((each) => !links(each)), ...entries.filter(links)];
+      for (const entry of ordered) {
         if (isStopped || !mine || mine !== opened) {
           left.push(entry.id);
           problem ??= 'trouble';
+          continue;
+        }
+        // 一緒に移すはずの対象が残った。切れると知らせていないので、契約も残す
+        if (targetIdsOf(entry.product).some((id) => left.includes(id))) {
+          left.push(entry.id);
           continue;
         }
         const ready = readyToMove(entry);

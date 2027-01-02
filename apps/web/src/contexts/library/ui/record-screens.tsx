@@ -2,6 +2,7 @@
 import { type ComponentProps, type ReactNode } from 'react';
 import type { CalendarDate } from '@torisetsu/domain/library';
 import { type ProductEntry } from '../application/state.ts';
+import { entryIn } from '../application/target-names.ts';
 import {
   BondRateScreen,
   LotScreen,
@@ -22,16 +23,27 @@ import { Drawn, type Drawings, isIn } from './drawings.tsx';
 import { FillScreen } from './fuel-form.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
-import type { MoneyScreen, Routes, ScreenName, TopScreen } from './navigation.ts';
+import { calledName } from './messages.ts';
+import type { PhotoForm } from './photo-form.tsx';
+import { BackBar } from './parts.tsx';
+import {
+  type MoneyScreen,
+  productPath,
+  type Routes,
+  type ScreenName,
+  type TopScreen,
+} from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { PaymentScreen } from './payment-form.tsx';
-import { PhotoForm } from './photo-form.tsx';
-import { ProductForm } from './product-form.tsx';
+import { LateScreen } from './late-screen.tsx';
+import { LATE_PHOTO } from './late-screens.ts';
+import { NewLinkedForm, ProductForm } from './product-form.tsx';
 import { PlanScreen } from './plan-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
 import { StockScreen } from './stock-form.tsx';
 import { StockSplitScreen } from './stock-split.tsx';
+import { TargetNamesProvider } from './target-name.ts';
 import { NewTradeScreen, TradeScreen } from './trade-form.tsx';
 import { VehicleScreen } from './vehicle.tsx';
 import { EditGate } from './vault.tsx';
@@ -43,6 +55,7 @@ interface Editing {
   readonly screen: ScreenProps;
   readonly entry: ProductEntry | null;
   readonly today: CalendarDate;
+  readonly adding: Pick<ComponentProps<typeof ProductForm>, 'kind' | 'onKind' | 'onAdded'>;
 }
 /** そのうち、LibraryScreens の状態を使う画面に渡すもの */
 interface Details extends Editing {
@@ -53,10 +66,25 @@ interface Details extends Editing {
     ComponentProps<typeof ProductScreen>,
     'onGone' | 'arrived' | 'onMoved' | 'onRemoved'
   >;
-  readonly adding: Pick<ComponentProps<typeof ProductForm>, 'kind' | 'onKind' | 'onAdded'>;
 }
 
+export { MoveChosen } from './move.tsx';
 export { ShareSupplies } from './share-supplies.tsx';
+
+/** 写真と書類を足す画面。分けて読む間も、戻れるようにする */
+const PhotoScreen = (props: ComponentProps<typeof PhotoForm>) => (
+  <LateScreen
+    late={LATE_PHOTO}
+    props={props}
+    head={
+      <BackBar
+        onBack={() => {
+          props.navigation.goBack(props.entry ? productPath(props.entry.id) : '/');
+        }}
+      />
+    }
+  />
+);
 
 /** 1 つの画面だけを、画面いっぱいに出すもの */
 type PageName = 'deleted' | 'export' | 'unsent';
@@ -70,11 +98,21 @@ const EDITS: Drawings<EditName, Editing> = {
   edit: (route, { screen, entry, today }) => (
     <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} today={today} />
   ),
+  'new-linked': (route, { screen, entry, today, adding }) => (
+    <NewLinkedForm
+      {...screen}
+      key={`new-linked ${route.id} ${route.kind}`}
+      target={entry}
+      kind={route.kind}
+      today={today}
+      onAdded={adding.onAdded}
+    />
+  ),
   overlap: (route, { screen, entry }) => (
     <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
   ),
   'new-document': (route, { screen, entry }) => (
-    <PhotoForm
+    <PhotoScreen
       {...screen}
       key={`new-document ${route.id}`}
       entry={entry}
@@ -82,7 +120,7 @@ const EDITS: Drawings<EditName, Editing> = {
     />
   ),
   picture: (route, { screen, entry }) => (
-    <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
+    <PhotoScreen {...screen} key={`picture ${route.id}`} entry={entry} picture />
   ),
   link: (route, { screen, entry }) => (
     <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
@@ -313,12 +351,22 @@ export function DetailScreen({
   route: Routes[DetailName | EditName];
   given: Details;
 }) {
-  if (isIn(DETAILS, route)) return <Drawn drawings={DETAILS} route={route} given={given} />;
   const { state, navigation } = given.screen;
+  const vaultId = given.entry?.vaultId;
+  const targetName = (id: string) => {
+    const found = vaultId === undefined ? undefined : entryIn(state.entries, vaultId, id);
+    return found && calledName(found.product);
+  };
   return (
-    <EditGate key={path} state={state} entry={given.entry} navigation={navigation}>
-      <Drawn drawings={EDITS} route={route} given={given} />
-    </EditGate>
+    <TargetNamesProvider value={targetName}>
+      {isIn(DETAILS, route) ? (
+        <Drawn drawings={DETAILS} route={route} given={given} />
+      ) : (
+        <EditGate key={path} state={state} entry={given.entry} navigation={navigation}>
+          <Drawn drawings={EDITS} route={route} given={given} />
+        </EditGate>
+      )}
+    </TargetNamesProvider>
   );
 }
 
