@@ -42,7 +42,8 @@ export function TargetField({
   const choices = targetChoices(state.entries, vaultId, kind);
   /** はじめから付いていたもの。外しても、選び直せるように残す */
   const [first] = useState(value);
-  const old = linkedTargets(state, vaultId, kind, first).filter(
+  const known = [...first, ...value.filter(({ id }) => !first.some((each) => each.id === id))];
+  const old = linkedTargets(state, vaultId, kind, known).filter(
     ({ target }) => !choices.some((choice) => choice.id === target.id),
   );
   if (choices.length === 0 && old.length === 0 && value.length === 0) return null;

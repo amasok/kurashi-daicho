@@ -112,6 +112,7 @@ import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
 /** 失敗の文。入力した値は入れない */
 export const PROBLEMS: Record<WriteProblem, string> = {
+  'target-not-arrived': '対象をまだ受け取っていません。少し待って、もう一度押してください。',
   unreachable: 'つながりませんでした。電波を確かめて、もう一度押してください。',
   'too-many-requests': '短い間に何度も送ったので、少し止めています。1 分ほど待ってください。',
   'daily-limit':
@@ -221,6 +222,8 @@ const MOVE_PROBLEMS: Partial<Record<WriteProblem, string>> = {
   unreachable: 'つながらないので、移せませんでした。つながっているときに、もう一度押してください。',
   unreadable:
     'このままでは、開けない記録になるので、移せません。記録を直してから、もう一度移してください。',
+  'target-not-arrived':
+    '対象が移した先にまだ見つからず、ひも付けが切れるので、移していません。対象を受け取り終わってから、もう一度移してください。',
   'too-many-products': '移す先は、登録できる数に達しています。',
   'storage-full': '保存できる量を超えるので、移せません。移したものは、あなたの分に数えます。',
   'file-storage-full':

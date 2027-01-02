@@ -14,7 +14,7 @@ import {
   targetOf,
 } from '@torisetsu/domain/library';
 import { isDeleted, isDisposed, type LibraryState, type ProductEntry } from './state.ts';
-import { byName, currentContracts, linkedTo } from './target-links.ts';
+import { byName, currentContracts, isSettled, linkedTo, type Received } from './target-links.ts';
 import { entryIn, liveTargets } from './target-names.ts';
 
 // 契約と消耗品の対象を、画面に出すために調べる (docs/contract-targets.md)。勝手に外すことはしない
@@ -29,12 +29,6 @@ import { entryIn, liveTargets } from './target-names.ts';
 export type LinkedTarget =
   | { readonly status: 'shown'; readonly target: ContractTarget; readonly entry: ProductEntry }
   | { readonly status: 'deleted' | 'missing' | 'waiting'; readonly target: ContractTarget };
-
-type Received = Pick<LibraryState, 'complete' | 'receiving' | 'problem' | 'unread'>;
-
-/** 手元にない記録を、もうないと言ってよいか。受け取りの途中か、読めない変更があれば、言えない */
-const isSettled = ({ complete, receiving, problem, unread }: Received): boolean =>
-  complete && !receiving && problem === null && unread === 0;
 
 export const linkedTargets = (
   state: Received & Pick<LibraryState, 'entries'>,

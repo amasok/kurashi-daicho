@@ -241,7 +241,8 @@ it('移すと切れるものを、移す前に分ける。解約した契約は�
   const contract = entry('c', 'contract', '保険', to('car', 'none'));
   const oil = entry('oil', 'supply', '架空のオイル', to('car'));
   const ended = entry('e', 'contract', '前の保険', { ...to('car'), disposedOn: TODAY });
-  const state = { entries: [CAR, contract, oil, ended], movedIds: new Map<string, string>() };
+  const entries = [CAR, contract, oil, ended];
+  const state = { ...settled, entries, movedIds: new Map<string, string>() };
   const ids = (moving: ProductEntry[]) => {
     const { targets, unnamed, contracts, supplies } = cutLinks(state, moving, 'club');
     return [targets, contracts, supplies]
@@ -251,6 +252,9 @@ it('移すと切れるものを、移す前に分ける。解約した契約は�
   expect(ids([CAR])).toEqual([[], ['c'], ['oil'], ['0']]);
   expect(ids([contract])).toEqual([['car'], [], [], ['1']]);
   expect(ids([CAR, contract])).toEqual([[], [], ['oil'], ['1']]);
+  // 受け取り終わっていなければ、なくなったとは言わない
+  const early = cutLinks({ ...state, complete: false }, [contract], 'club');
+  expect([early.unnamed, early.waiting]).toEqual([0, 1]);
 });
 
 describe('登録と編集の入力', () => {

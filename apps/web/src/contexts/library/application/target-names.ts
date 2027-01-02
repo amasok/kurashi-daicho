@@ -5,7 +5,7 @@ import {
   oneLine,
   targetIdsOf,
 } from '@torisetsu/domain/library';
-import { isDeleted, type ProductEntry } from './state.ts';
+import { isDeleted, type LibraryState, type ProductEntry } from './state.ts';
 
 // 契約と消耗品の名前に添える、対象 (docs/contract-targets.md)。起動のときから使うので、画面の節とは分けておく
 
@@ -36,6 +36,25 @@ export const liveTargets = (
       ? [found]
       : [];
   });
+
+/**
+ * 移すと外れる対象。もう同じ移す先へ移してあるものと、一緒に移すものは、移した先でつながる
+ * @returns 対象の ID と、手元にある記録
+ */
+export const cutTargets = (
+  { entries, movedIds }: Pick<LibraryState, 'entries' | 'movedIds'>,
+  { vaultId, product }: Pick<ProductEntry, 'vaultId' | 'product'>,
+  isMoving: (entry: ProductEntry) => boolean,
+  toVaultId: string,
+): ReadonlyMap<string, ProductEntry | undefined> =>
+  new Map(
+    targetIdsOf(product).flatMap((id) => {
+      const found = entryIn(entries, vaultId, id);
+      if (found && isMoving(found)) return [];
+      const arrived = entryIn(entries, toVaultId, movedIds.get(id) ?? '');
+      return arrived && canBeTargetOf(kindOf(product), arrived.product) ? [] : [[id, found]];
+    }),
+  );
 
 /** 「遠隔操作アプリ（ファミリーカー ほか 1 件）」。呼び名があれば呼び名。対象がなければ、名前だけ */
 export function namedWithTarget(entry: ProductEntry, entries: readonly ProductEntry[]): string {

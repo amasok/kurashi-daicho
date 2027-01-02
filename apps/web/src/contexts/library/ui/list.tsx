@@ -170,7 +170,18 @@ export function ListPane({
                 onPicked(null);
               },
             }}
-            head={null}
+            head={
+              <button
+                type="button"
+                className="button button-text"
+                onClick={() => {
+                  isReturning.current = true;
+                  onPicked(null);
+                }}
+              >
+                やめる
+              </button>
+            }
             isPane
           />
         </div>

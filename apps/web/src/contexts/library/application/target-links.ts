@@ -4,10 +4,9 @@ import {
   kindOf,
   type LinkingKind,
   linkingKindsOf,
-  targetIdsOf,
 } from '@torisetsu/domain/library';
 import { isDeleted, isDisposed, type LibraryState, type ProductEntry } from './state.ts';
-import { entryIn } from './target-names.ts';
+import { cutTargets } from './target-names.ts';
 
 // 対象から、付いている契約と消耗品をたどる (docs/contract-targets.md)
 
@@ -41,12 +40,20 @@ export const currentContracts = (
     .filter((entry) => !isDisposed(entry))
     .sort(byName);
 
+export type Received = Pick<LibraryState, 'complete' | 'receiving' | 'problem' | 'unread'>;
+
+/** 手元にない記録を、もうないと言ってよいか。受け取りの途中か、読めない変更があれば、言えない */
+export const isSettled = ({ complete, receiving, problem, unread }: Received): boolean =>
+  complete && !receiving && problem === null && unread === 0;
+
 /** 移すと、ひも付けが切れるもの */
 export interface CutLinks {
   /** 一緒に移らず、外れる対象。名前の分かるもの */
   readonly targets: readonly ProductEntry[];
-  /** 外れる対象のうち、消したか、手元にないもの */
+  /** 外れる対象のうち、消したか、もうないもの */
   readonly unnamed: number;
+  /** 外れる対象のうち、まだ受け取っていないだけかもしれないもの */
+  readonly waiting: number;
   /** 一緒に移らない、続いている契約と、使っている消耗品 */
   readonly contracts: readonly ProductEntry[];
   readonly supplies: readonly ProductEntry[];
@@ -57,27 +64,24 @@ export interface CutLinks {
  * @param moving 一緒に移すもの
  */
 export function cutLinks(
-  { entries, movedIds }: Pick<LibraryState, 'entries' | 'movedIds'>,
+  state: Received & Pick<LibraryState, 'entries' | 'movedIds'>,
   moving: readonly ProductEntry[],
   toVaultId: string,
 ): CutLinks {
   const ids = new Set(moving.map(({ vaultId, id }) => `${vaultId} ${id}`));
   const isMoving = ({ vaultId, id }: ProductEntry) => ids.has(`${vaultId} ${id}`);
   const targets = new Map<string, ProductEntry>();
-  const unnamed = new Set<string>();
+  const [unnamed, waiting] = [new Set<string>(), new Set<string>()];
   const [contracts, supplies] = [new Set<ProductEntry>(), new Set<ProductEntry>()];
   for (const entry of moving) {
-    for (const id of targetIdsOf(entry.product)) {
-      const found = entryIn(entries, entry.vaultId, id);
-      if (found && isMoving(found)) continue;
-      const arrived = entryIn(entries, toVaultId, movedIds.get(id) ?? '');
-      if (arrived && canBeTargetOf(kindOf(entry.product), arrived.product)) continue;
-      if (found && !isDeleted(found) && canBeTargetOf(kindOf(entry.product), found.product)) {
+    for (const [id, found] of cutTargets(state, entry, isMoving, toVaultId)) {
+      if (!found && !isSettled(state)) waiting.add(id);
+      else if (found && !isDeleted(found) && canBeTargetOf(kindOf(entry.product), found.product)) {
         targets.set(id, found);
       } else unnamed.add(id);
     }
     for (const from of linkingKindsOf(entry.product)) {
-      for (const linked of linkedTo(entries, entry, from)) {
+      for (const linked of linkedTo(state.entries, entry, from)) {
         if (isMoving(linked) || isDisposed(linked)) continue;
         (from === 'contract' ? contracts : supplies).add(linked);
       }
@@ -85,6 +89,7 @@ export function cutLinks(
   }
   return {
     ...{ targets: [...targets.values()].sort(byName), unnamed: unnamed.size },
+    waiting: waiting.size,
     ...{ contracts: [...contracts].sort(byName), supplies: [...supplies].sort(byName) },
   };
 }

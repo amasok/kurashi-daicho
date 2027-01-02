@@ -22,7 +22,11 @@ const newVault = async (): Promise<OpenedVault> => ({
   keyVersion: 1,
   key: await importVaultKey(generateVaultKey()),
 });
-const serverOf = (vaultId: string) => (vaultId === household.id ? shared : mine);
+/** 3 つ目の保管庫。続けて移すときに使う */
+let club: OpenedVault;
+let third: FakeLibraryServer;
+const serverOf = (vaultId: string) =>
+  vaultId === household.id ? shared : vaultId === club.id ? third : mine;
 const api = (): LibraryApi => ({
   ...mine.api,
   list: (vaultId, ...rest) => serverOf(vaultId).api.list(vaultId, ...rest),
@@ -32,9 +36,11 @@ const api = (): LibraryApi => ({
 });
 
 beforeEach(async () => {
-  [mine, shared] = [new FakeLibraryServer(), new FakeLibraryServer()];
-  for (const server of [mine, shared]) server.destination = serverOf;
-  [personal, household] = [await newVault(), await newVault()];
+  [mine, shared, third] = [1, 2, 3].map(() => new FakeLibraryServer()) as [
+    ...[FakeLibraryServer, FakeLibraryServer, FakeLibraryServer],
+  ];
+  for (const server of [mine, shared, third]) server.destination = serverOf;
+  [personal, household, club] = [await newVault(), await newVault(), await newVault()];
   account = { accountId: 'hanako', remembered: true, vaults: [personal, household] };
 });
 
@@ -52,7 +58,7 @@ const ACCESS: VaultAccess = {
 async function phone(): Promise<Phone> {
   const device = new FakeDevice(mine, ['hanako']);
   const library = device.tab({ api: api() });
-  library.follow(new Map([[household.id, ACCESS]]));
+  library.follow(new Map([household, club].map(({ id }) => [id, ACCESS])));
   library.open(account);
   await library.sync();
   await device.idle();
@@ -119,6 +125,25 @@ describe('契約を移す', () => {
     expect(sent).toMatchObject({ targets: linked, editedAt: 1 });
   });
 
+  it('続けて移した対象にも、最後の移した先でつなぐ。知らせと同じになる', async () => {
+    account = { ...account, vaults: [personal, household, club] };
+    const car = await place(personal, json('架空の車', 'car'));
+    await place(personal, json('架空の保険', 'contract', linkedTo(car)));
+    const { library, device } = await phone();
+    for (const { id } of [household, club]) {
+      expect(await library.move(find(library, '架空の車'), id)).toBeNull();
+      await device.idle();
+    }
+    const entry = find(library, '架空の保険');
+    const cut = (to: OpenedVault) => cutLinks(library.state(), [entry], to.id);
+    expect(cut(club)).toMatchObject({ targets: [], unnamed: 0, waiting: 0 });
+    // 通り過ぎた保管庫では、つながらない
+    expect(cut(household)).toMatchObject({ unnamed: 1 });
+    expect(await library.move(entry, club.id)).toBeNull();
+    await device.idle();
+    expect(targetsOf(library, '架空の保険')).toEqual([{ id: idOf(library, '架空の車') }]);
+  });
+
   it('人には、種類も付けたままつなぎ直す', async () => {
     const person = await place(personal, json('はなこの控え', 'person'));
     await place(
@@ -151,7 +176,6 @@ describe('契約を移す', () => {
   it('ほかの保管庫へ移した対象には、つながない', async () => {
     const car = await place(personal, json('架空の車', 'car'));
     await place(personal, json('架空の保険', 'contract', linkedTo(car)));
-    const club = await newVault();
     const elsewhere = { vaultId: club.id, productId: crypto.randomUUID() };
     mine.place({
       ...{ id: car, version: 2, changedAt: 1, deletedAt: null, record: null, movedTo: elsewhere },
@@ -177,7 +201,8 @@ describe('契約を移す', () => {
     const { library, device } = await phone();
     const entry = find(library, '架空の保険');
     // 外れることを、移す前に知らせる
-    expect(cutLinks(library.state(), [entry], household.id)).toMatchObject({ unnamed: 1 });
+    const { targets, unnamed, waiting } = cutLinks(library.state(), [entry], household.id);
+    expect([targets, unnamed + waiting]).toEqual([[], 1]);
     expect(await library.move(entry, household.id)).toBeNull();
     await device.idle();
     expect(targetsOf(library, '架空の保険')).toBeUndefined();
@@ -233,7 +258,7 @@ describe('まとめて移す', () => {
     const { library, device } = await phone();
     const chosen = NAMES.map((name) => find(library, name));
     expect(cutLinks(library.state(), chosen, household.id)).toEqual({
-      ...{ targets: [], unnamed: 0, contracts: [], supplies: [] },
+      ...{ targets: [], unnamed: 0, waiting: 0, contracts: [], supplies: [] },
     });
     expect(await library.moveAll(chosen, household.id)).toEqual({
       ...{ moved: 3, left: [], problem: null },
@@ -282,7 +307,106 @@ describe('まとめて移す', () => {
   });
 });
 
+describe('移した対象が、移した先でまだ見えないとき', () => {
+  const NAMES = ['架空の保険', '架空の車'];
+  const kept = async ({ library, device }: Phone, car: string) => {
+    const chosen = NAMES.map((name) => find(library, name));
+    expect(cutLinks(library.state(), chosen, household.id).targets).toEqual([]);
+    expect(await library.moveAll(chosen, household.id)).toEqual({
+      ...{ moved: 1, left: [find(library, '架空の保険').id], problem: 'target-not-arrived' },
+    });
+    expect(targetsOf(library, '架空の保険')).toEqual([{ id: car }]);
+    // 受け取った後なら、つながったまま移せる
+    await library.sync({ fresh: true });
+    await device.idle();
+    expect(await library.moveAll([find(library, '架空の保険')], household.id)).toMatchObject({
+      moved: 1,
+    });
+    await device.idle();
+    expect(targetsOf(library, '架空の保険')).toEqual([{ id: idOf(library, '架空の車') }]);
+  };
+  const placeBoth = async () => {
+    const car = await place(personal, json('架空の車', 'car'));
+    await place(personal, json('架空の保険', 'contract', linkedTo(car)));
+    return car;
+  };
+
+  it.each(['trouble', 'unreachable', 'too-many-requests'] as const)(
+    '移す先を 1 度も受け取れていなければ (%s)、契約は移さずに残す',
+    async (code) => {
+      const car = await placeBoth();
+      shared.fail('list', code);
+      await kept(await phone(), car);
+    },
+  );
+
+  it('対象を移した応答も、移した先の受け取りも失敗したら、契約は移さずに残す', async () => {
+    const car = await placeBoth();
+    const opened = await phone();
+    mine.lose('move');
+    shared.fail('list', 'trouble');
+    await kept(opened, car);
+  });
+});
+
 describe('移された契約の、送っていない変更', () => {
+  /** つながらない間に対象を足した端末と、その間に契約と車を移して、車を直した端末 */
+  const added = async () => {
+    const car = await place(household, json('架空の車', 'car'));
+    await place(household, json('架空の保険', 'contract'));
+    const [away, near] = [await phone(), await phone()];
+    offline(true);
+    await edit(away.library, '架空の保険', { targets: [{ id: car }] });
+    await away.device.idle();
+    offline(false);
+    for (const server of [mine, shared]) server.time += 1000;
+    const moving = ['架空の車', '架空の保険'].map((name) => find(near.library, name));
+    expect(await near.library.moveAll(moving, personal.id)).toMatchObject({ moved: 2 });
+    await near.device.idle();
+    await edit(near.library, '架空の車', { model: 'X' });
+    await flush(near.library);
+    await near.device.idle();
+    return away;
+  };
+  const receive = async ({ library, device }: Phone) => {
+    await library.sync({ fresh: true });
+    await flush(library);
+    await device.idle();
+  };
+
+  it('足した対象が移した先に届くまでは、付け替えずに待つ', async () => {
+    const away = await added();
+    mine.pageSize = 1;
+    let lists = 0;
+    mine.before = (method) => {
+      if (method === 'list' && (lists += 1) >= 2) mine.fail('list', 'trouble');
+    };
+    await receive(away);
+    mine.before = null;
+    expect(away.library.state().entries).toContainEqual(
+      expect.objectContaining({
+        waiting: expect.objectContaining({ step: 'moved', how: 'wait' }) as unknown,
+      }),
+    );
+    await receive(away);
+    expect(find(away.library, '架空の保険').waiting).toBeNull();
+    const linked = [{ id: idOf(away.library, '架空の車') }];
+    expect(targetsOf(away.library, '架空の保険')).toEqual(linked);
+    const sent = (await plainsOf(personal)).find(({ name }) => name === '架空の保険');
+    expect(sent?.targets).toEqual(linked);
+  });
+
+  it('最後まで受け取っても対象がなければ、待ち続けずに付け替える', async () => {
+    const away = await added();
+    for (const [id, state] of mine.products) {
+      if (state.version > 1) mine.products.delete(id);
+    }
+    await receive(away);
+    await receive(away);
+    expect(find(away.library, '架空の保険').waiting).toBeNull();
+    expect(targetsOf(away.library, '架空の保険')).toBeUndefined();
+  });
+
   const crossed = async (part: (library: Library) => Parameters<typeof input>[0]) => {
     const car = await place(household, json('架空の車', 'car'));
     const home = await place(household, json('架空の家', 'home'));

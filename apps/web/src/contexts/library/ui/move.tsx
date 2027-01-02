@@ -44,7 +44,7 @@ function CutNote({
   entries: readonly ProductEntry[];
   to: VaultChoice;
 }) {
-  const { targets, unnamed, contracts, supplies } = useMemo(
+  const { targets, unnamed, waiting, contracts, supplies } = useMemo(
     () => cutLinks(state, entries, to.id),
     [state, entries, to.id],
   );
@@ -61,6 +61,12 @@ function CutNote({
         </p>
       )}
       {unnamed > 0 && <p>消したか見つからない対象 {unnamed} 件とのひも付けも外れます。</p>}
+      {waiting > 0 && (
+        <p>
+          まだ読み込めていない対象 {waiting}{' '}
+          件とのひも付けも外れます。受け取り終わってから移すと、付いたまま移せることがあります。
+        </p>
+      )}
       {left.map(([kind, text]) => (
         <p key={kind}>
           {text}は移らず、ひも付けが切れます。{kind}も後から同じ保管庫へ移せば、つながります。

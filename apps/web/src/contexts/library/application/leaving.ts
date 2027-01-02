@@ -68,7 +68,9 @@ export async function moveOut(
   if (!shown || heldMark(shown) !== seen) return 'changed';
   const latest = editable(latestOf(shown));
   if (!latest || latest.deletedAt !== undefined) return 'locked';
-  const product = withTargetsIn(withPrices(latest), from.shelf, to.shelf);
+  const product = withTargetsIn(withPrices(latest), {
+    ...{ from: from.shelf, to: to.shelf, shelves: [from.shelf, to.shelf] },
+  });
   const newId = await idFrom(`${from.shelf.vault.id} ${seen}`);
   const finish = async (lost: readonly LostDocument[]) => {
     placed(newId);
