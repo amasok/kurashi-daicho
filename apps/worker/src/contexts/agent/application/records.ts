@@ -84,6 +84,8 @@ export function overflowsHeld(opened: Product, { targets = [] }: Product): boole
 const NUMBERS_RESERVE = 300;
 /** 契約なら、人を見せていないときに、同じわけで空けておく大きさ。人の対象は 1 つ 62 バイト */
 const PEOPLE_RESERVE = 62 * MAX_TARGETS + 20;
+/** 隠した分も入れた、暗号文の上限。端末が書ける大きさ (`packages/contract` の `MAX_RECORD_BYTES`) と同じ */
+const MAX_SEALED_BYTES = 32 * 1024;
 
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
@@ -309,24 +311,23 @@ export async function sealProduct(
   const found = opened && heldParts.get(opened);
   if (opened ? !found : place.version !== 1) throw new Error('not an opened product');
   const { vehicleNumbers } = found ?? {};
-  const people = found?.targets?.filter(isPersonTarget);
-  const held =
-    (vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0) +
-    (people ? byteLength({ targets: people }) - 1 : 0);
+  const numbers = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
   const kind = kindOf(product);
-  const reserve =
-    (accepts(kind, 'vehicle') ? NUMBERS_RESERVE : 0) +
-    (canBeTargetOf(kind, { kind: 'person' }) && !session.showsPeople ? PEOPLE_RESERVE : 0);
-  const room = Math.max(held, reserve);
+  const hidesPeople = canBeTargetOf(kind, { kind: 'person' }) && !session.showsPeople;
+  const room =
+    Math.max(numbers, accepts(kind, 'vehicle') ? NUMBERS_RESERVE : 0) +
+    (hidesPeople ? PEOPLE_RESERVE : 0);
   // 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)
   const shown = { ...fittedRecord(product, room), vehicleNumbers: undefined };
   const targets = withHeldTargets(found ?? {}, shown.targets);
   const whole = JSON.stringify({ ...shown, targets, vehicleNumbers });
   const record = await sealText(session, key, place, whole);
   // base64url (`=` なし) の、元のバイト数
-  const bytes = Math.floor((record.length * 3) / 4) - held + room;
+  const bytes = Math.floor((record.length * 3) / 4);
+  // 見せている中身と、決まった空きだけで決める。隠した対象の数で変わると、あることが分かる
+  const people = byteLength({ ...shown, targets }) - byteLength(shown);
   const fits =
-    bytes <= MAX_LIVE_RECORD_BYTES ||
+    (bytes - numbers - people + room <= MAX_LIVE_RECORD_BYTES && bytes <= MAX_SEALED_BYTES) ||
     (opened !== undefined && byteLength(shown) <= byteLength(opened));
   return { record, fits };
 }

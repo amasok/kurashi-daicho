@@ -144,11 +144,17 @@ describe('見せていない', () => {
       }
       return low;
     };
-    const none = await longest([]);
-    expect(none).toBeGreaterThan(0);
-    expect(none).toBeLessThan(2000);
-    const ids = Array.from({ length: 10 }, () => crypto.randomUUID());
-    expect(await longest(people(...ids))).toBe(none);
+    const ids = Array.from({ length: 11 }, () => crypto.randomUUID());
+    for (const visible of [[], plain(await add(CAR))]) {
+      const none = await longest(visible);
+      expect(none).toBeGreaterThan(0);
+      expect(none).toBeLessThan(2000);
+      // 11 人は、2 台の分をまとめて上限を超えたもの
+      for (const count of [1, 10, 11]) {
+        const found = await longest([...people(...ids.slice(0, count)), ...visible]);
+        expect([visible.length, count, found]).toEqual([visible.length, count, none]);
+      }
+    }
   });
 });
 
