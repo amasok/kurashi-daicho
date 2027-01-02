@@ -193,6 +193,7 @@ export const everything: Product = {
       reinvest: { until: '2026-03' },
     },
   ],
+  targets: [{ id: id(81) }, { id: id(82) }],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },

@@ -40,6 +40,14 @@ export {
   parseCalendarDate,
 } from './calendar-date.ts';
 export {
+  canBeTarget,
+  isContractOf,
+  nameWithTarget,
+  TARGET_KINDS,
+  targetIdsOf,
+  changeTargets,
+} from './contract-target.ts';
+export {
   actionOf,
   DEADLINE_ACTIONS,
   type DeadlineAction,
@@ -608,6 +616,7 @@ export {
   type Cancellation,
   type CareRecord,
   type CareTask,
+  type ContractTarget,
   type Deadline,
   DELETED_LIFETIME,
   type Benefit,
@@ -634,6 +643,7 @@ export {
   MAX_CARE_RECORDS,
   MAX_CARE_TASKS,
   MAX_DEADLINES,
+  MAX_TARGETS,
   MAX_BENEFIT_NOTE_LENGTH,
   MAX_BENEFIT_STEPS,
   MAX_BENEFITS,

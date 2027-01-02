@@ -479,6 +479,7 @@ export const CONFLICT_NAMES = {
   dividend: '配当の予定',
   dividendLog: '入った配当',
   benefit: '株主優待',
+  target: '対象',
   picture: PICTURE_NAME,
 };
 
@@ -1308,6 +1309,8 @@ export function sideText(
         ? benefitText(benefit, own.asset ?? other.asset, amountText, countText)
         : 'なし';
     }
+    case 'target':
+      return conflict[side] ? '付いている' : '付いていない';
     case 'schedule':
       return scheduleSummary(conflict[side]);
     case 'picture':
@@ -1372,6 +1375,7 @@ export function uncheckedText(product: Product | NewerProduct, only?: readonly s
       'dividend',
       'dividendLog',
       'benefit',
+      'target',
     ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));
@@ -1380,7 +1384,7 @@ export function uncheckedText(product: Product | NewerProduct, only?: readonly s
     return [
       left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
       gone > 0 &&
-        `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
+        `${item === 'link' || item === 'target' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
     ];
   });
   const rounds = keys.filter((key) => roundOfKey(key) !== undefined).length;

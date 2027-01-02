@@ -16,6 +16,7 @@ import { hasUnits, isCheapCoin } from './coin.ts';
 import { currencyOf, dollarProblem, isKnownFormat, withFormat } from './currency.ts';
 import { addDividendRecord, isPayoutRatio, setDividends } from './dividend-record.ts';
 import { settled } from './documents.ts';
+import { changeTargets } from './contract-target.ts';
 import { addEntry, without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { addFill } from './fuel.ts';
@@ -250,7 +251,7 @@ const ACCEPTED_AS: Partial<Record<SingleField, Parameters<typeof accepts>[1]>> =
 };
 /** ほかの並びは、足す関数が種類も見る */
 const LIST_ACCEPTED_AS: Partial<Record<ListItem, Parameters<typeof accepts>[1]>> = {
-  ...{ warranty: 'warranties', link: 'links', payment: 'payments' },
+  ...{ warranty: 'warranties', link: 'links', payment: 'payments', target: 'targets' },
 };
 
 const isField = (key: string): key is SingleField => SINGLE_FIELDS.some((name) => name === key);
@@ -580,6 +581,8 @@ function withAdded(
     case 'link':
       if ((product.links ?? []).length >= MAX_LINKS) return 'too-many';
       return checkLink(value) ? true : 'invalid';
+    case 'target':
+      return changeTargets(product, { add: [id] }, now);
     case 'deadline':
       return kindOf(product) === 'todo'
         ? 'invalid'

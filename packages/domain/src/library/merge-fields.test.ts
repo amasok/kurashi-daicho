@@ -170,6 +170,7 @@ const full = {
     },
   ],
   rounds: [{ id: careIdOf(41), plan: track, reinvest: track }],
+  targets: [{ id: id(81) }],
   cancellation: { web: true, url, phone: '000-0000', fee: 'なし', note: 'メモ' },
   disposal: { how: 'sold', amount: 100, to: '架空の店', note: 'メモ' },
   schedule: {

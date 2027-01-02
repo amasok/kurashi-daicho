@@ -43,6 +43,7 @@ export const LISTS = {
   benefit: 'benefits',
   trade: 'trades',
   stockSplit: 'stockSplits',
+  target: 'targets',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
@@ -97,6 +98,7 @@ const HAS_COIN_UNIT = {
   fuel: false,
   fuelYears: false,
   fuelFolded: false,
+  targets: false,
   cancellation: false,
   disposal: false,
   schedule: false,

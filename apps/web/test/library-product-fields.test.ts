@@ -137,6 +137,8 @@ const USES: Record<Exclude<keyof Product, 'format' | 'editedAt'>, Use> = {
     ...{ on: HELD, value: [{ id: id(2), on: day('2027-04-01'), from: 1, to: 2 }] },
     ...{ csv: true, search: null },
   },
+  // 名前は対象の記録にあるので、1 つの記録だけでは探せず、表にも出せない。JSON には ID が入る
+  targets: { on: { kind: 'contract' }, value: [{ id: id(1) }], csv: false, search: null },
   cancellation: {
     ...{ on: { kind: 'contract' }, value: { phone: '0000', note: '電話だけ' } },
     ...{ csv: false, search: null },
