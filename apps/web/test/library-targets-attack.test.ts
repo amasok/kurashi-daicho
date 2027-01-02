@@ -294,6 +294,54 @@ describe('抜けた保管庫や「見るだけ」から持ち出す (moveOut)', 
   });
 });
 
+describe('送っていない変更の対象が、契約より後に移ったとき', () => {
+  it('車が移った後の移した先を受け取るまでは、足した対象を落とさずに待つ', async () => {
+    const car = await place(household, json('架空の車', 'car'));
+    await place(household, json('架空の保険', 'contract'));
+    const [away, near] = [await phone(), await phone()];
+    shared.offline = true;
+    const editor = away.library.edit(find(away.library, '架空の保険').id);
+    await editor.save({ ...toInput(editor.start), targets: [{ id: car }] });
+    await away.device.idle();
+    const receive = async () => {
+      await away.library.sync({ fresh: true });
+      await flush(away.library);
+      await away.device.idle();
+    };
+    const later = () => {
+      for (const server of [mine, shared]) server.time += 1000;
+    };
+    const moveTo = async (name: string) => {
+      shared.offline = false;
+      later();
+      expect(await near.library.move(find(near.library, name), personal.id)).toBeNull();
+      await near.device.idle();
+      later();
+    };
+    await moveTo('架空の保険');
+    // 自分だけの保管庫だけを受け取る。車は、まだ移っていない
+    shared.offline = true;
+    await receive();
+    await moveTo('架空の車');
+    // 元の保管庫だけを受け取る。車が移ったことは分かるが、移した先の車は届いていない
+    mine.before = (method) => {
+      if (method === 'list') mine.fail('list', 'trouble');
+    };
+    await receive();
+    expect(away.library.state().entries).toContainEqual(
+      expect.objectContaining({
+        waiting: expect.objectContaining({ step: 'moved', how: 'wait' }) as unknown,
+      }),
+    );
+    mine.before = null;
+    await receive();
+    await receive();
+    const sent = (await plainsOf(personal)).find(({ name }) => name === '架空の保険');
+    expect(find(away.library, '架空の保険').waiting).toBeNull();
+    expect(sent?.targets).toEqual([{ id: find(away.library, '架空の車').id }]);
+  });
+});
+
 describe('登録し直しと、付け外し', () => {
   it('つながらないまま足した車を、つながらないまま契約の対象にできる', async () => {
     const { library } = await phone();
