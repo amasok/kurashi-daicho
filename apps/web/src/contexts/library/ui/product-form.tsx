@@ -11,8 +11,11 @@ import {
   KINDS,
   type LinkingKind,
   MAX_NOTE_LENGTH,
+  MAX_ORDER_NUMBER_LENGTH,
+  MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_WARRANTIES,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   parseCalendarDate,
   type Product,
@@ -37,11 +40,11 @@ import {
   FIRST_DEADLINES,
   type FirstEntries,
   firstMistake,
+  isDescribed,
   newInput,
   type ProductInput,
   toInput,
   toWarranty,
-  toWarrantyNames,
   type WarrantyInput,
 } from '../application/product-input.ts';
 import {
@@ -111,6 +114,7 @@ import { MmfFieldset } from './mmf-form.tsx';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
 import { TargetField } from './target-field.tsx';
+import { WARRANTY_TERMS } from './warranty-terms.tsx';
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
@@ -355,7 +359,9 @@ function Form({
    */
   const [framesFirst, setFramesFirst] = useState(() => {
     const [first, ...others] = input.warranties;
-    return first !== undefined && (isNamed(first) || (others.length > 0 && first.term !== 'none'));
+    return (
+      first !== undefined && (isDescribed(first) || (others.length > 0 && first.term !== 'none'))
+    );
   });
   const [firstWarranty, ...otherWarranties] = input.warranties;
   const plainWarranty = framesFirst ? undefined : firstWarranty;
@@ -775,7 +781,7 @@ function Form({
                   nameWarranty(plainWarranty.id);
                 }}
               >
-                保証に名前を付ける
+                保証の名前や連絡先を入れる
               </button>
             )}
             {takes('warranties') &&
@@ -892,6 +898,29 @@ function Form({
                 value={input.price}
                 onChange={(price) => {
                   set({ price });
+                }}
+              />
+            )}
+            {takes('shop') && (
+              <TextField
+                {...field('shop')}
+                label={ITEM_NAMES.shop}
+                maxLength={MAX_SHOP_LENGTH}
+                value={input.shop}
+                onChange={(shop) => {
+                  set({ shop });
+                }}
+              />
+            )}
+            {takes('orderNumber') && (
+              <TextField
+                {...field('orderNumber')}
+                label={ITEM_NAMES.orderNumber}
+                hint="ログインの番号やカードの番号は入れないでください。"
+                maxLength={MAX_ORDER_NUMBER_LENGTH}
+                value={input.orderNumber}
+                onChange={(orderNumber) => {
+                  set({ orderNumber });
                 }}
               />
             )}
@@ -1097,9 +1126,6 @@ function CancellationFields({
   );
 }
 
-const isNamed = (warranty: WarrantyInput): boolean =>
-  Object.keys(toWarrantyNames(warranty)).length > 0;
-
 /** 名前のある保証か、2 つ目からの保証。メーカーと型番は、入れる人だけが開く */
 function WarrantyFieldset({
   legend,
@@ -1163,6 +1189,18 @@ function WarrantyFieldset({
             : '長さを選ぶと、保存されます。'}
       </p>
       <WarrantyDates {...{ warranty, purchasedOn, field, onChange }} />
+      {(['covers', 'contact'] as const).map((name) => (
+        <TextField
+          key={name}
+          {...field(`${name} ${id}`)}
+          {...WARRANTY_TERMS[name]}
+          maxLength={MAX_WARRANTY_TERMS_LENGTH}
+          value={warranty[name]}
+          onChange={(text) => {
+            onChange({ ...warranty, [name]: text });
+          }}
+        />
+      ))}
       <details
         className="more-fields"
         open={saved?.maker !== undefined || saved?.model !== undefined}

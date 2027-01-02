@@ -120,6 +120,7 @@ import {
   nameWarranty,
   warrantyOf,
   type WarrantyNames,
+  type WarrantyTerms,
   withNotice,
   withWarrantyIds,
   withProfile,
@@ -373,10 +374,16 @@ export function createEntries({
         withNotice(product, { item, id: seen.id }, notice, now()),
       ),
 
-    /** 保証に、名前・メーカー・型番だけを付ける。期限は変えない */
+    /**
+     * 保証の、名前・メーカー・型番と、対象になるもの・連絡先だけを変える。期限は変えない。
+     * 対象になるものと連絡先は、渡さなければ変えず、undefined を渡すとなくす
+     */
     nameWarranties: (
       productId: string,
-      named: readonly { readonly seen: { readonly id: string }; readonly names: WarrantyNames }[],
+      named: readonly {
+        readonly seen: { readonly id: string };
+        readonly names: WarrantyNames & WarrantyTerms;
+      }[],
     ): Result =>
       amend(productId, (product) =>
         named.every(({ seen }) => isSeen(product, 'warranty', seen))

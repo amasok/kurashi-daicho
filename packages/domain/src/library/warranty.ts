@@ -49,7 +49,7 @@ export interface WarrantyGroup {
 }
 
 /**
- * 保証ごとにまとめて見せる分。名前も書類もない保証が 1 つだけなら、まとめても足しにならないので、空にする。
+ * 保証ごとにまとめて見せる分。名前も、対象になるものも、連絡先も、書類もない保証が 1 つだけなら、まとめても足しにならないので、空にする。
  * 結び付いた書類は、必ずどこかのまとまりに入る
  */
 export function warrantyGroups(product: AnyProduct): readonly WarrantyGroup[] {
@@ -61,6 +61,8 @@ export function warrantyGroups(product: AnyProduct): readonly WarrantyGroup[] {
   });
   const isPlain = (group: WarrantyGroup) =>
     warrantyLabel(group.warranty) === undefined &&
+    group.warranty.covers === undefined &&
+    group.warranty.contact === undefined &&
     group.documents.length + group.links.length === 0;
   return groups.length > 1 || !groups.every(isPlain) ? groups : [];
 }

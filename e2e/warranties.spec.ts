@@ -120,7 +120,7 @@ test('入れてある保証に後から名前を付け、入れてあるリン�
   // 入れている間に、ほかで 1 つに名前が付いても、打ったものを残し、もう一度押せば保存できる
   const other = await context.newPage();
   await other.goto(product);
-  await button(other, 'メーカー保証の名前を付ける').last().click();
+  await button(other, 'メーカー保証の名前や連絡先を直す').last().click();
   await other.getByRole('textbox', { name: '保証の名前' }).fill('土台');
   await pressReady(other, '保存する');
   await expect(card(other, '土台')).toBeVisible();
@@ -158,7 +158,7 @@ test('入れてある保証に後から名前を付け、入れてあるリン�
   await expect(page.locator(linkTo(0))).toBeVisible();
 
   // 1 つだけ直しても、期限は変わらない
-  await button(page, '蓄電池の名前を直す').click();
+  await button(page, '蓄電池の名前や連絡先を直す').click();
   await page.getByLabel('保証の名前').fill('蓄電池ユニット');
   await pressReady(page, '保存する');
   await expect(card(page, '蓄電池ユニット')).toContainText('2029年4月1日 まで');

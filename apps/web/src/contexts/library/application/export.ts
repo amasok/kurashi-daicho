@@ -451,6 +451,8 @@ const COLUMNS: readonly {
   { header: '型番', value: ({ product }) => product.model },
   { header: '購入日', value: ({ product }) => product.purchasedOn },
   { header: '購入価格', value: ({ product }) => product.price },
+  { header: '購入先', value: ({ product }) => product.shop },
+  { header: '注文番号', value: ({ product }) => product.orderNumber },
   {
     header: '保証',
     value: ({ product }) =>
@@ -459,9 +461,13 @@ const COLUMNS: readonly {
           const expiresOn = warrantyExpiry(warranty, product.purchasedOn);
           const period = expiresOn ? `${expiresOn} まで` : `${String(warranty.months ?? 0)} か月`;
           // 名前がなければ、メーカーと型番は、もう名前に出ている
-          const { name, maker, model } = warranty;
+          const { name, maker, model, covers, contact } = warranty;
           const device = name === undefined ? [] : [maker, model];
-          return [warrantyName(warranty), ...device, period]
+          const terms = [
+            covers === undefined ? undefined : `対象になるもの：${covers}`,
+            contact === undefined ? undefined : `連絡先：${contact}`,
+          ];
+          return [warrantyName(warranty), ...device, period, ...terms]
             .flatMap((text) => (text === undefined ? [] : [oneLine(text)]))
             .join(' ');
         })

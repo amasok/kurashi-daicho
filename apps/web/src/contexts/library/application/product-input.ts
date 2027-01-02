@@ -80,6 +80,10 @@ export interface WarrantyInput {
   readonly name: string;
   readonly maker: string;
   readonly model: string;
+  /** 対象になるもの */
+  readonly covers: string;
+  /** 連絡先 */
+  readonly contact: string;
   readonly startsOn: string;
   /** 終わりの決め方。`none` は、この保証がない */
   readonly term: 'none' | 'date' | number;
@@ -149,6 +153,9 @@ export interface ProductInput {
   readonly place: string;
   readonly purchasedOn: string;
   readonly price: string;
+  /** 購入先 */
+  readonly shop: string;
+  readonly orderNumber: string;
   readonly note: string;
   readonly siteUrl: string;
   readonly warranties: readonly WarrantyInput[];
@@ -173,6 +180,8 @@ const ENTERED = [
   'place',
   'purchasedOn',
   'price',
+  'shop',
+  'orderNumber',
   'note',
   'siteUrl',
   'cancellation',
@@ -181,7 +190,7 @@ const ENTERED = [
 export const blankWarranty = (type: WarrantyType): WarrantyInput => ({
   id: crypto.randomUUID(),
   type,
-  ...{ name: '', maker: '', model: '' },
+  ...{ name: '', maker: '', model: '', covers: '', contact: '' },
   startsOn: '',
   term: 'none',
   endsOn: '',
@@ -211,12 +220,25 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
 /** 画面には、メーカーの保証の欄をいつも 1 つ出す。種類に合わない項目は、画面で直せないので空にする */
 export function toInput(product: Product | null): ProductInput {
   const warranties = (product?.warranties ?? []).map(
-    ({ id, type, name, maker, model, startsOn, months, endsOn }): WarrantyInput => ({
+    ({
+      id,
+      type,
+      name,
+      maker,
+      model,
+      covers,
+      contact,
+      startsOn,
+      months,
+      endsOn,
+    }): WarrantyInput => ({
       id,
       type,
       name: name ?? '',
       maker: maker ?? '',
       model: model ?? '',
+      covers: covers ?? '',
+      contact: contact ?? '',
       startsOn: startsOn ?? '',
       term: months ?? 'date',
       endsOn: endsOn ?? '',
@@ -234,6 +256,8 @@ export function toInput(product: Product | null): ProductInput {
     place: accepts(kind, 'place') ? (product?.place ?? '') : '',
     purchasedOn: product?.purchasedOn ?? '',
     price: product?.price === undefined ? '' : String(product.price),
+    shop: accepts(kind, 'shop') ? (product?.shop ?? '') : '',
+    orderNumber: accepts(kind, 'orderNumber') ? (product?.orderNumber ?? '') : '',
     note: accepts(kind, 'note') ? (product?.note ?? '') : '',
     siteUrl: accepts(kind, 'siteUrl') ? (product?.siteUrl ?? '') : '',
     warranties: accepts(kind, 'warranties')
@@ -262,21 +286,36 @@ export function toWarrantyNames(
   return { ...(name && { name }), ...(maker && { maker }), ...(model && { model }) };
 }
 
-/** 名前だけを入れて、長さを選んでいない、新しい保証。黙って捨てると、入れたつもりのものが残らない */
+/** 対象になるものと連絡先。空の欄は undefined にして、`nameWarranty` でなくす */
+export const toWarrantyTerms = (
+  input: Pick<WarrantyInput, 'covers' | 'contact'>,
+): { readonly covers: string | undefined; readonly contact: string | undefined } => ({
+  covers: input.covers.trim() || undefined,
+  contact: input.contact.trim() || undefined,
+});
+
+/** 名前・メーカー・型番・対象になるもの・連絡先の、どれかを入れてある */
+export const isDescribed = (warranty: WarrantyInput): boolean =>
+  Object.values({ ...toWarrantyNames(warranty), ...toWarrantyTerms(warranty) }).some(Boolean);
+
+/** 名前などだけを入れて、長さを選んでいない、新しい保証。黙って捨てると、入れたつもりのものが残らない */
 const isUnfinished = (
   warranty: WarrantyInput,
   before: Pick<Product, 'warranties'> | null | undefined,
 ): boolean =>
   warranty.term === 'none' &&
-  Object.keys(toWarrantyNames(warranty)).length > 0 &&
+  isDescribed(warranty) &&
   !before?.warranties.some(({ id }) => id === warranty.id);
 
 /** 決まりに合う保証。入れていないか、足りなければ undefined */
 export function toWarranty(input: WarrantyInput): Warranty | undefined {
   const startsOn = parseCalendarDate(input.startsOn);
+  const { covers, contact } = toWarrantyTerms(input);
   const from = {
     ...{ id: input.id, type: input.type },
     ...toWarrantyNames(input),
+    ...(covers && { covers }),
+    ...(contact && { contact }),
     ...(startsOn && { startsOn }),
   };
   if (typeof input.term === 'number') return { ...from, months: input.term };
@@ -303,7 +342,7 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     if (!warranty || !isDateOrBlank(entered.startsOn)) return null;
     const kept = omit(
       warranties.get(entered.id),
-      ...['name', 'maker', 'model', 'startsOn', 'months', 'endsOn'],
+      ...['name', 'maker', 'model', 'covers', 'contact', 'startsOn', 'months', 'endsOn'],
     );
     warranties.set(entered.id, { ...kept, ...warranty });
   }
@@ -314,11 +353,13 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   if (price === undefined && input.price.trim() !== '') return null;
   const { url: siteUrl } = readLinkUrl(input.siteUrl);
   if (siteUrl === undefined && input.siteUrl.trim() !== '') return null;
-  const [nickname, maker, model, place, note] = [
+  const [nickname, maker, model, place, shop, orderNumber, note] = [
     input.nickname.trim(),
     input.maker.trim(),
     input.model.trim(),
     input.place.trim(),
+    input.shop.trim(),
+    input.orderNumber.trim(),
     input.note.trim(),
   ];
   const cancellation = toCancellation(base?.cancellation, input.cancellation);
@@ -332,6 +373,8 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     ...(place && { place }),
     ...(purchasedOn && { purchasedOn }),
     ...(price !== undefined && { price }),
+    ...(shop && { shop }),
+    ...(orderNumber && { orderNumber }),
     ...(note && { note }),
     ...(siteUrl !== undefined && { siteUrl }),
     ...(cancellation && { cancellation }),

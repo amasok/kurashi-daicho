@@ -119,6 +119,10 @@ describe('まとまり', () => {
     expect(warrantyGroups({ ...SOLAR, warranties: [BATTERY] })).toEqual([]);
     expect(warrantyGroups({ ...SOLAR, warranties: [] })).toEqual([]);
     expect(warrantyGroups({ ...SOLAR, warranties: [PANEL] })).toHaveLength(1);
+    for (const terms of [{ covers: '部品' }, { contact: '窓口' }]) {
+      const described = { ...BATTERY, ...terms };
+      expect(warrantyGroups({ ...SOLAR, warranties: [described] })).toHaveLength(1);
+    }
     const linked = { ...LOOSE_LINK, warrantyId: BATTERY.id };
     expect(warrantyGroups({ ...SOLAR, warranties: [BATTERY], links: [linked] })).toHaveLength(1);
     expect(warrantyGroups({ ...SOLAR, kind: 'contract' })).toEqual([]);

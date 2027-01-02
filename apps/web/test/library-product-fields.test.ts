@@ -40,9 +40,8 @@ const USES: Record<Exclude<keyof Product, 'format' | 'editedAt'>, Use> = {
   place: { value: '寝室', csv: true, search: '寝室' },
   purchasedOn: { value: day('2026-01-02'), csv: true, search: null },
   price: { value: 12_800, csv: true, search: null },
-  // 表に出すのは、画面の欄と一緒に作る (docs/contract-targets.md の段 4)
-  shop: { value: 'ほしぞら電器', csv: false, search: 'ほしぞら' },
-  orderNumber: { value: 'AB-0001', csv: false, search: 'ab0001' },
+  shop: { value: 'ほしぞら電器', csv: true, search: 'ほしぞら' },
+  orderNumber: { value: 'AB-0001', csv: true, search: 'ab0001' },
   note: { value: '引き出しの中', csv: true, search: '引き出し' },
   siteUrl: { value: 'https://example.com/rice', csv: true, search: 'example.com' },
   disposedOn: { value: day('2026-02-01'), csv: true, search: null },

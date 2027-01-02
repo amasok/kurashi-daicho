@@ -778,12 +778,14 @@ function warrantyText(warranty: Warranty): string {
     warranty.endsOn === undefined
       ? monthsText(warranty.months)
       : `${dateText(warranty.endsOn)}まで`;
-  const { name, maker, model } = warranty;
+  const { name, maker, model, covers, contact } = warranty;
   const device = name === undefined ? [] : [maker, model].filter((text) => text !== undefined);
   return (
     linesOf(
       `${warrantyName(warranty)} ${starts}${ends}`,
       device.length > 0 && oneLine(device.join(' ')),
+      covers !== undefined && `対象になるもの：${oneLine(covers)}`,
+      contact !== undefined && `連絡先：${oneLine(contact)}`,
     ) + noticeText(warranty.notice)
   );
 }
