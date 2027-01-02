@@ -20,7 +20,7 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: 'v0.14.0',
-    date: null,
+    date: '2027-01-02',
     added: [
       '契約を、同じ保管庫の製品・車・家・人にひも付けられます。消耗品は、製品・車・家にひも付けられます',
       '製品・車・家の画面に「関連する契約」と「使う消耗品」が、人の画面に「関連する契約」が出ます。そこから足すこともできます',
