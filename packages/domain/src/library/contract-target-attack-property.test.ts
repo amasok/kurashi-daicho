@@ -94,3 +94,18 @@ it('エージェントの付け外しをまとめて戻すと、前の対象に�
     }),
   );
 });
+
+it('いっぱいの契約で入れ替えたものは、まとめて戻せる。外したものだけを戻して超えることはしない', () => {
+  const ids = Array.from({ length: MAX_TARGETS }, (_, index) => id(index + 1));
+  const full: Product = { ...CONTRACT, targets: ids.map((each) => ({ id: each })) };
+  const [removed, added] = [id(1), id(50)];
+  const after = editedByAgent(
+    full,
+    operated(full, [{ add: [added], remove: [removed] }], 2),
+    ...(['架空の係', 3] as const),
+  );
+  const back = undone(after, after, uncheckedItems(after), 4);
+  if (typeof back === 'string') return expect.fail(back);
+  expect(sorted(back)).toEqual(ids);
+  expect(undone(after, after, [`target:${removed}`], 4)).toBe('invalid');
+});

@@ -327,6 +327,25 @@ describe('大きさと、混ぜた呼び出し', () => {
     expect(await rows()).toBe(before);
   });
 
+  it('端末が中身を残して消した対象は、開けても付けず、名前を出さない', async () => {
+    const { account, library, add, link, editor, targetsIn } = await setUp();
+    const car = await add(CAR);
+    const held = await add(link(car));
+    const fresh = await add({ ...CONTRACT, name: '別の回線' });
+    const content = { format: 1, ...CAR, warranties: [], documents: [], editedAt: 1 };
+    const record = await sealProduct(account, car, { ...content, deletedAt: 1 }, 2);
+    await library.write(car, 1, { deleted: true, record });
+    expect((await editor.read<Detail>('get_product', { id: held })).targets).toEqual([
+      { id: car, missing: true },
+    ]);
+    const { text } = await editor.result('update_product', {
+      ...{ id: fresh, version: 1 },
+      targetIds: [car],
+    });
+    expect(text).toContain(UNKNOWN_TARGET);
+    expect(await targetsIn(fresh)).toBeUndefined();
+  });
+
   it('消した契約は、対象から出ない', async () => {
     const { add, link, library, editor } = await setUp();
     const car = await add(CAR);
