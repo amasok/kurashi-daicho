@@ -70,13 +70,6 @@ function withHeldTargets(
   ];
 }
 
-/** 足すと、見せていない分と合わせて、対象の上限を超えるか。見せている分だけで超えるかは、`changeTargets` が見る */
-export function overflowsHeld(opened: Product, { targets = [] }: Product): boolean {
-  const all = heldParts.get(opened)?.targets ?? [];
-  const isMore = targets.length > (opened.targets?.length ?? 0);
-  return isMore && all.filter(isPersonTarget).length + targets.length > MAX_TARGETS;
-}
-
 /**
  * 車なら、番号がなくても空けておく大きさ (バイト)。番号のあるときだけ早く断ると、入る大きさを試して、
  * 番号があることと、その長さが分かる。どちらも上限の 40 文字で 283 バイト

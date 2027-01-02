@@ -107,23 +107,47 @@ describe('見せていない', () => {
     expect(JSON.stringify(erased.agent)).not.toContain(person);
   });
 
-  it('隠した分と合わせて 10 を超えるときは、対象にできない ID と同じ文で断る', async () => {
-    const { add, call, targetsIn } = await setUp();
-    const hidden = people(...Array.from({ length: 9 }, () => crypto.randomUUID()));
-    const [car, home] = [await add(CAR), await add({ kind: 'home', name: '自宅' })];
-    const id = await add({ ...CONTRACT, targets: hidden });
-    const over = await call('update_product', { id, version: 1, targetIds: [car, home] });
-    expect(over).toEqual(
-      await call('update_product', { id, version: 1, targetIds: [crypto.randomUUID()] }),
+  it('上限は、見えている分だけで数える。足せる数から、人の対象があることは分からない', async () => {
+    const { owner, vault, agent, add, call, targetsIn, showPeople } = await setUp();
+    const cars: string[] = [];
+    for (let index = 0; index < 11; index += 1) cars.push(await add(CAR));
+    const [last = '', ...rest] = cars;
+    const hidden = people(...Array.from({ length: 10 }, () => crypto.randomUUID()));
+    /** 9 個、1 個、もう 1 個と足したときの答えと、上限のままの入れ替え */
+    const answersOf = async (targets: object[]) => {
+      const id = await add({ ...CONTRACT, ...(targets.length > 0 && { targets }) });
+      const steps = [
+        { version: 1, targetIds: rest.slice(0, 9) },
+        { version: 2, targetIds: rest.slice(9) },
+        { version: 3, targetIds: [last] },
+        { version: 3, targetIds: [last], removeTargetIds: rest.slice(0, 1) },
+      ];
+      const answers: (readonly [boolean, string])[] = [];
+      for (const step of steps) {
+        const { isError, text } = await call('update_product', { id, ...step });
+        answers.push([isError, text.replaceAll(id, '<ID>')]);
+      }
+      return { id, answers };
+    };
+    const without = await answersOf([]);
+    const among = await answersOf(hidden);
+    expect(among.answers).toEqual(without.answers);
+    expect(without.answers.map(([isError]) => isError)).toEqual([false, false, true, false]);
+    expect(without.answers[2]?.[1]).toContain('10 個まで');
+    expect(await targetsIn(among.id)).toEqual([...hidden, ...plain(...rest.slice(1), last)]);
+
+    // 合わせて 20 個の記録も、人を見せているトークンで読めて、減らせる。足すのは断る
+    await showPeople();
+    const all = await agent.read<Detail>('get_product', { vault, id: among.id });
+    expect(all.targets?.map(({ id }) => id)).toEqual(
+      [...hidden, ...plain(...rest.slice(1), last)].map(({ id }) => id),
     );
-    expect(await targetsIn(id)).toEqual(hidden);
-    // 10 個ちょうどまでは足せ、入れ替えもできる
-    expect((await call('update_product', { id, version: 1, targetIds: [car] })).isError).toBe(
-      false,
-    );
-    const swap = { id, version: 2, targetIds: [home], removeTargetIds: [car] };
-    expect((await call('update_product', swap)).isError).toBe(false);
-    expect(await targetsIn(id)).toEqual([...hidden, ...plain(home)]);
+    const at = { id: among.id, version: 4 };
+    const more = await call('update_product', { ...at, targetIds: rest.slice(0, 1) });
+    expect([more.isError, more.text]).toEqual([true, expect.stringContaining('10 個まで')]);
+    const removeTargetIds = hidden.slice(0, 1).map(({ id }) => id);
+    expect((await call('update_product', { ...at, removeTargetIds })).isError).toBe(false);
+    expect((await openShared(owner, among.id)).targets).toHaveLength(19);
   });
 
   it('入る大きさを試しても、人の対象があることは分からない', async () => {

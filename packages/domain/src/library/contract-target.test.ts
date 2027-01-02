@@ -116,6 +116,34 @@ describe('付け外し', () => {
   });
 });
 
+it('隠した人と合わせて上限を超えた記録も、読め、減らせ、元に戻せ、まとめられる。足すのは断る', () => {
+  const people = range(1, MAX_TARGETS).map((each) => targetOf(id(each), { kind: 'person' }));
+  const things = range(MAX_TARGETS + 1, MAX_TARGETS).map((each) => ({ id: id(each) }));
+  const read = parseProduct(JSON.stringify({ ...CONTRACT, targets: [...people, ...things] }));
+  if (read.status !== 'editable') throw new Error(read.status);
+  const over = read.product;
+  expect(over.targets).toEqual([...people, ...things]);
+  expect(changeTargets(over, { add: [{ id: id(50) }] }, 9)).toBe('too-many-targets');
+
+  const fewer = change(over, { remove: [id(1)] });
+  expect(fewer.targets).toEqual([...people.slice(1), ...things]);
+  const edited = editedByAgent(over, fewer, '架空', 5);
+  const back = undone(edited, edited, [`target:${id(1)}`], 9);
+  if (typeof back === 'string') throw new Error(back);
+  expect(ids(back).toSorted()).toEqual(ids(over).toSorted());
+
+  const theirs = change(over, { remove: [id(MAX_TARGETS + 1)] });
+  const both = merged(over, fewer, theirs);
+  expect(ids(both).toSorted()).toEqual(
+    range(2, MAX_TARGETS * 2 - 1)
+      .filter((each) => each !== MAX_TARGETS + 1)
+      .map(id),
+  );
+  // 上限まで減れば、また足せる
+  const room = change(both, { remove: ids(both).slice(0, MAX_TARGETS - 1) });
+  expect(ids(change(room, { add: [{ id: id(50) }] }))).toHaveLength(MAX_TARGETS);
+});
+
 describe('まとめる', () => {
   it('2 台で別々に足せば両方残り、片方だけが外したものは外れる', () => {
     const base = linked(1, 2);

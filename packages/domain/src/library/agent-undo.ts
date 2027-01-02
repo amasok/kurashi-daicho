@@ -16,7 +16,7 @@ import { hasUnits, isCheapCoin } from './coin.ts';
 import { currencyOf, dollarProblem, isKnownFormat, withFormat } from './currency.ts';
 import { addDividendRecord, isPayoutRatio, setDividends } from './dividend-record.ts';
 import { settled } from './documents.ts';
-import { changeTargets } from './contract-target.ts';
+import { isPersonTarget } from './contract-target.ts';
 import { addEntry, without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { addFill } from './fuel.ts';
@@ -41,6 +41,7 @@ import { isYieldRate } from './mmf.ts';
 import { isPaidYen } from './mmf-record.ts';
 import { removeShownQuote, setShownQuote } from './price-sheet.ts';
 import {
+  type ContractTarget,
   type Asset,
   type Balance,
   type Deadline,
@@ -48,6 +49,7 @@ import {
   type HistoryEntry,
   type Lot,
   MAX_LINKS,
+  MAX_TARGETS,
   MAX_PROFILE_LENGTH,
   MAX_TERMS,
   MAX_WARRANTIES,
@@ -565,6 +567,13 @@ function fieldProblem(
   return typeof added === 'string' ? 'invalid' : undefined;
 }
 
+/**
+ * 対象を戻せる数か。人とほかを分けて数える。人を見せていないエージェントは、見えている分だけで上限まで付けられるので、
+ * 合わせて数えると、外されたものを戻せなくなる (docs/contract-targets.md)
+ */
+const hasRoomFor = ({ targets = [] }: Product, target: ContractTarget): boolean =>
+  targets.filter((each) => isPersonTarget(each) === isPersonTarget(target)).length < MAX_TARGETS;
+
 /** @returns 足せなければ、その理由 */
 function withAdded(
   product: Product,
@@ -583,7 +592,7 @@ function withAdded(
       if ((product.links ?? []).length >= MAX_LINKS) return 'too-many';
       return checkLink(value) ? true : 'invalid';
     case 'target':
-      return changeTargets(product, { add: [value] }, now);
+      return hasRoomFor(product, value) || 'too-many';
     case 'deadline':
       return kindOf(product) === 'todo'
         ? 'invalid'

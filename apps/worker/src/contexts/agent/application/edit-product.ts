@@ -83,7 +83,6 @@ import {
   type LimitedKind,
   openAgentName,
   openProduct,
-  overflowsHeld,
   refusesAssets,
   sealProduct,
 } from './records.ts';
@@ -378,9 +377,7 @@ async function rewrite(
     const from = kindOf(product);
     const added = await readTargets(products, session, keys, { from, ids }, at);
     if (!added) return refuse(await sessions.whyClosed(session, at));
-    if (added === 'unknown-target' || overflowsHeld(product, planned)) {
-      return refuse('unknown-target');
-    }
+    if (added === 'unknown-target') return refuse('unknown-target');
     const known = withTargets(planned, added);
     // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
     const { product: after, problem } =
