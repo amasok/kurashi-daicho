@@ -273,15 +273,25 @@ describe('抜けた保管庫や「見るだけ」から持ち出す (moveOut)', 
     expect(sent?.targets).toBeUndefined();
   });
 
-  it('車が自分だけの保管庫へ移っていれば、持ち出した契約をつなぎ直す', async () => {
+  it.each([
+    ['まっすぐ', () => [personal]],
+    ['ほかを経て', () => [club, personal]],
+  ])('車が自分だけの保管庫へ%s移っていれば、持ち出した契約をつなぎ直す', async (_how, route) => {
     const { library, device, car } = await unsentContract();
     shared.offline = false;
     mine.offline = false;
     const near = await phone();
-    expect(await near.library.move(find(near.library, '架空の車'), personal.id)).toBeNull();
-    await near.device.idle();
+    for (const { id } of route()) {
+      expect(await near.library.move(find(near.library, '架空の車'), id)).toBeNull();
+      await near.device.idle();
+    }
     shared.fail('put');
-    library.follow(new Map([[household.id, { ...ACCESS, canChange: false }]]));
+    library.follow(
+      new Map([
+        [household.id, { ...ACCESS, canChange: false }],
+        [club.id, ACCESS],
+      ]),
+    );
     await library.sync({ fresh: true });
     await device.idle();
     const entry = find(library, '架空の保険');

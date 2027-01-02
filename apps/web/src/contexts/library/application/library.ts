@@ -2106,7 +2106,7 @@ export function createLibrary(ports: LibraryPorts) {
       const to = mine?.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
       if (!mine || !from || !to) return 'trouble';
       const moved = await moveOut(
-        ...([id, seen, placeFor(from), placeFor(to)] as const),
+        ...([id, seen, placeFor(from), placeFor(to), mine.shelves] as const),
         (product) => withShownQuotes(product, withPrices(from, id, product)),
         (newId) => {
           readopt(mine, id, to, newId);
