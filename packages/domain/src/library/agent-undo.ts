@@ -246,6 +246,7 @@ function tagger(changes: readonly ItemChange[]): (change: ItemChange) => readonl
 const ACCEPTED_AS: Partial<Record<SingleField, Parameters<typeof accepts>[1]>> = {
   ...{ nickname: 'nickname', maker: 'maker', model: 'model', place: 'place', note: 'note' },
   ...{ purchasedOn: 'purchasedOn', price: 'price', siteUrl: 'siteUrl', asset: 'asset' },
+  ...{ shop: 'shop', orderNumber: 'orderNumber' },
   ...{ cancellation: 'cancellation', disposedOn: 'disposal', disposal: 'disposal' },
   ...{ standard: 'purchases', vehicle: 'vehicle', schedule: 'schedule' },
 };
@@ -582,7 +583,7 @@ function withAdded(
       if ((product.links ?? []).length >= MAX_LINKS) return 'too-many';
       return checkLink(value) ? true : 'invalid';
     case 'target':
-      return changeTargets(product, { add: [id] }, now);
+      return changeTargets(product, { add: [value] }, now);
     case 'deadline':
       return kindOf(product) === 'todo'
         ? 'invalid'

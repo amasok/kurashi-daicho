@@ -9,6 +9,9 @@ type OptionalField =
   | 'place'
   | 'purchasedOn'
   | 'price'
+  /** 購入先と注文番号 */
+  | 'shop'
+  | 'orderNumber'
   | 'note'
   | 'siteUrl'
   | 'warranties'
@@ -16,7 +19,7 @@ type OptionalField =
   | 'links'
   | 'payments'
   | 'cancellation'
-  /** 契約の、対象の製品・車・家 */
+  /** 契約と消耗品の、対象の製品・車・家・人 */
   | 'targets'
   | 'disposal'
   /** 買った記録と、標準の量と、家にある量 */
@@ -52,6 +55,8 @@ export const KINDS = {
       'place',
       'purchasedOn',
       'price',
+      'shop',
+      'orderNumber',
       'siteUrl',
       'warranties',
       'disposal',
@@ -66,6 +71,8 @@ export const KINDS = {
       'model',
       'purchasedOn',
       'price',
+      'shop',
+      'orderNumber',
       'siteUrl',
       'warranties',
       'disposal',
@@ -90,7 +97,7 @@ export const KINDS = {
   // 続く支払いは入れない。払った額は、買った記録から求める (docs/supplies.md)
   supply: {
     name: '消耗品',
-    fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
+    fields: ['nickname', 'note', 'documents', 'links', 'targets', 'disposal', 'purchases'],
     documents: 'below-deadlines',
   },
   // 購入日と購入金額は入れない。持ち分にある (docs/assets.md)。エージェントには、決めた道具だけで見せる (agent の records.ts)

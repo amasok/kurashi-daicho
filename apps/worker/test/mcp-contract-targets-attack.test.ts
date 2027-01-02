@@ -21,10 +21,9 @@ interface Detail {
   readonly version: number;
   readonly targetIds?: readonly string[];
   readonly targets?: readonly { readonly id: string; readonly [key: string]: unknown }[];
-  readonly relatedContracts?: {
-    readonly contracts: readonly { readonly id: string; readonly [key: string]: unknown }[];
-    readonly complete: boolean;
-  };
+  readonly relatedContracts?: readonly { readonly id: string; readonly [key: string]: unknown }[];
+  readonly relatedSupplies?: readonly { readonly id: string; readonly [key: string]: unknown }[];
+  readonly relatedComplete?: boolean;
 }
 interface Written {
   readonly added?: boolean;
@@ -118,7 +117,7 @@ describe('共有の保管庫', () => {
       { id: secret, missing: true },
     ]);
     const car = await agent.read<Detail>('get_product', { vault, id: shared });
-    expect(car.relatedContracts?.contracts.map(({ id }) => id)).toEqual([contract]);
+    expect(car.relatedContracts?.map(({ id }) => id)).toEqual([contract]);
     const { products } = await agent.read('find_products', { vault, targetId: shared });
     expect(products.map(({ id }) => id)).toEqual([contract]);
     expect(JSON.stringify([found, car, products])).not.toContain('自分だけ');
@@ -130,7 +129,7 @@ describe('共有の保管庫', () => {
     const contract = await addShared(owner, { ...CONTRACT, targets: [{ id: car }] });
     const other = await addShared(owner, { name: '架空の給湯器' });
     expect(
-      (await agent.read<Detail>('get_product', { vault, id: car })).relatedContracts?.contracts,
+      (await agent.read<Detail>('get_product', { vault, id: car })).relatedContracts,
     ).toHaveLength(1);
     const before = await rows();
     for (const input of [{ targetIds: [other] }, { removeTargetIds: [car] }]) {
@@ -192,9 +191,9 @@ describe('資産を見せる範囲', () => {
     await library.add({ record: recordOf(200) });
     for (const assetScope of SCOPES) {
       const agent = await agentWith({ assetScope });
-      expect((await agent.read<Detail>('get_product', { id: car })).relatedContracts).toEqual({
-        contracts: [],
-        complete: assetScope !== 'all',
+      expect(await agent.read<Detail>('get_product', { id: car })).toMatchObject({
+        relatedContracts: [],
+        relatedComplete: assetScope !== 'all',
       });
       await agent.stop();
     }
@@ -351,9 +350,9 @@ describe('大きさと、混ぜた呼び出し', () => {
     const car = await add(CAR);
     const id = await add(link(car));
     await library.write(id, 1, { deleted: true });
-    expect((await editor.read<Detail>('get_product', { id: car })).relatedContracts).toEqual({
-      contracts: [],
-      complete: true,
+    expect(await editor.read<Detail>('get_product', { id: car })).toMatchObject({
+      relatedContracts: [],
+      relatedComplete: true,
     });
     expect((await editor.read('find_products', { targetId: car })).products).toEqual([]);
   });

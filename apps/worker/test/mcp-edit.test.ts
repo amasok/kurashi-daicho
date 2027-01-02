@@ -135,7 +135,7 @@ describe('直す', () => {
     // 契約を探すのは get_product だけ (docs/contract-targets.md)
     expect(await editor.read('get_product', { id })).toEqual({
       ...product,
-      relatedContracts: { contracts: [], complete: true },
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
     });
     expect(await library.find(id)).toMatchObject({ version: 2, deletedAt: null });
     await expectExactUsage();

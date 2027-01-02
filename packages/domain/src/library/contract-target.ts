@@ -2,32 +2,52 @@ import { markItemChecked } from './agent-mark.ts';
 import { without } from './entries.ts';
 import { itemKey } from './items.ts';
 import { accepts, type Kind, kindOf } from './kinds.ts';
-import { MAX_TARGETS, type NewerProduct, type Product } from './product.ts';
+import { type ContractTarget, MAX_TARGETS, type NewerProduct, type Product } from './product.ts';
 
-// 契約の対象 (docs/contract-targets.md)。契約の側にだけ置き、対象の名前は、出すときに対象の記録から読む
+// 契約と消耗品の対象 (docs/contract-targets.md)。付ける側にだけ置き、対象の名前は、出すときに対象の記録から読む
 
 type AnyProduct = Product | NewerProduct;
 
-/** 契約の対象になれる種類 */
-export const TARGET_KINDS = ['product', 'car', 'home'] as const satisfies readonly Kind[];
+/** ひも付ける側の種類ごとの、対象になれる種類 */
+export const TARGET_KINDS = {
+  contract: ['product', 'car', 'home', 'person'],
+  supply: ['product', 'car', 'home'],
+} as const satisfies Partial<Record<Kind, readonly Kind[]>>;
+/** 対象を付けられる種類 */
+export type LinkingKind = keyof typeof TARGET_KINDS;
+const LINKING_KINDS = Object.keys(TARGET_KINDS) as LinkingKind[];
 
-/** 契約の対象になれる種類か。消してあるかは見ない */
-export const canBeTarget = (product: Pick<AnyProduct, 'kind'>): boolean =>
-  TARGET_KINDS.some((kind) => kind === kindOf(product));
+/** この記録を対象にできる種類。「関連する契約」と「使う消耗品」を出すかを決める。消してあるかは見ない */
+export const linkingKindsOf = (target: Pick<AnyProduct, 'kind'>): readonly LinkingKind[] =>
+  LINKING_KINDS.filter((kind) => canBeTargetOf(kind, target));
 
-/** 付いている対象の ID。記録の順。契約でなければ空 */
+/** `from` の種類の記録の、対象になれるか。消してあるかは見ない */
+export const canBeTargetOf = (from: Kind, target: Pick<AnyProduct, 'kind'>): boolean =>
+  LINKING_KINDS.some(
+    (kind) => kind === from && TARGET_KINDS[kind].some((each) => each === kindOf(target)),
+  );
+
+/** `targets` に入れる形。人だけ、種類も入れる。必ずこれで作る */
+export const targetOf = (id: string, target: Pick<AnyProduct, 'kind'>): ContractTarget =>
+  kindOf(target) === 'person' ? { id, kind: 'person' } : { id };
+
+/** 人を指す対象か。対象の記録を開かなくても分かる */
+export const isPersonTarget = ({ kind }: ContractTarget): boolean => kind === 'person';
+
+/** 付いている対象の ID。記録の順。付けられない種類なら空 */
 export const targetIdsOf = (product: Pick<AnyProduct, 'kind' | 'targets'>): readonly string[] =>
   accepts(kindOf(product), 'targets') ? (product.targets ?? []).map(({ id }) => id) : [];
 
-/** その対象の契約か。解約したものも入る */
-export const isContractOf = (
+/** その対象の契約か消耗品か。解約したものと、買わなくなったものも入る */
+export const isLinkedTo = (
   product: Pick<AnyProduct, 'kind' | 'targets'>,
   targetId: string,
 ): boolean => targetIdsOf(product).includes(targetId);
 
 /**
  * 対象を足すか外す。もう付いているものは足さず、付いていないものは外さない。外したものは、確かめたことにする。
- * 2 台の分をまとめて上限を超えていても、減らすことはできる
+ * 2 台の分をまとめて上限を超えていても、減らすことはできる。対象になれる種類かは、`canBeTargetOf` で先に確かめる
+ * @param add `targetOf` で作ったもの
  * @returns 何も変わらなければ、渡した記録のまま
  */
 export function changeTargets(
@@ -35,15 +55,17 @@ export function changeTargets(
   {
     add = [],
     remove = [],
-  }: { readonly add?: readonly string[]; readonly remove?: readonly string[] },
+  }: { readonly add?: readonly ContractTarget[]; readonly remove?: readonly string[] },
   now: number,
-): Product | 'not-contract' | 'too-many-targets' {
-  if (!accepts(kindOf(product), 'targets')) return 'not-contract';
+): Product | 'not-linkable' | 'too-many-targets' {
+  if (!accepts(kindOf(product), 'targets')) return 'not-linkable';
   const before = product.targets ?? [];
   const kept = before.filter(({ id }) => !remove.includes(id));
-  const added = [...new Set(add)].filter((id) => !kept.some((target) => target.id === id));
+  const added = [...new Map(add.map((target) => [target.id, target])).values()].filter(
+    ({ id }) => !kept.some((target) => target.id === id),
+  );
   if (added.length === 0 && kept.length === before.length) return product;
-  const targets = [...kept, ...added.map((id) => ({ id }))];
+  const targets = [...kept, ...added];
   if (targets.length > MAX_TARGETS && targets.length > before.length) return 'too-many-targets';
   const marked = remove.reduce((each, id) => markItemChecked(each, itemKey('target', id)), product);
   return {
@@ -54,8 +76,8 @@ export function changeTargets(
 }
 
 /**
- * 契約の名前に、対象を添える。「遠隔操作アプリ（ファミリーカー ほか 1 件）」
- * @param first 消していない対象のうち、記録の順ではじめのもの。なければ、契約の名前だけ
+ * 契約か消耗品の名前に、対象を添える。「遠隔操作アプリ（ファミリーカー ほか 1 件）」
+ * @param first 消していない対象のうち、記録の順ではじめのもの。なければ、渡した名前だけ
  * @param others そのほかの、消していない対象の数
  */
 export function nameWithTarget(

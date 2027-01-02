@@ -1,4 +1,4 @@
-import { sameToAgent } from '@torisetsu/domain/library';
+import { isEqual, sameToAgent } from '@torisetsu/domain/library';
 
 // ID のある並びを、渡された所だけ直す
 
@@ -50,5 +50,5 @@ export function changeItems<
 const isSubset = (part: object, whole: object): boolean =>
   Object.entries(part).every(([name, value]) => {
     const held = (whole as Record<string, unknown>)[name];
-    return sameToAgent(value, held) === held;
+    return sameToAgent(value, held) === held || isEqual(value, held);
   });

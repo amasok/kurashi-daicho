@@ -1,4 +1,4 @@
-// 契約を、製品・車・家にひも付ける (docs/contract-targets.md の「エージェント」)。値は架空のもの
+// 契約と消耗品を、製品・車・家・人にひも付ける (docs/contract-targets.md の「エージェント」)。値は架空のもの
 import { importVaultKey, recordKeyFromVaultKey } from '@torisetsu/crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { sealCursor } from '../src/contexts/agent/application/cursor.ts';
@@ -15,10 +15,9 @@ interface Detail {
   readonly message?: string;
   readonly targetIds?: readonly string[];
   readonly targets?: readonly { readonly id: string; readonly [key: string]: unknown }[];
-  readonly relatedContracts?: {
-    readonly contracts: readonly { readonly id: string; readonly [key: string]: unknown }[];
-    readonly complete: boolean;
-  };
+  readonly relatedContracts?: readonly { readonly id: string; readonly [key: string]: unknown }[];
+  readonly relatedSupplies?: readonly { readonly id: string; readonly [key: string]: unknown }[];
+  readonly relatedComplete?: boolean;
 }
 interface Written {
   readonly added?: boolean;
@@ -70,17 +69,15 @@ describe('付ける', () => {
     expect(contract).not.toHaveProperty('targetIds');
     const { relatedContracts, ...rest } = await detail(car);
     expect(rest).not.toHaveProperty('message');
-    expect(relatedContracts).toEqual({
-      contracts: [
-        expect.objectContaining({
-          ...{ id: product.id, kind: 'contract', name: CONTRACT.name },
-          payments: [expect.objectContaining({ amount: 220, every: 1 })],
-          nextDeadline: expect.objectContaining({ name: '更新' }) as unknown,
-        }),
-      ],
-      complete: true,
-    });
-    expect((await detail(home)).relatedContracts?.contracts).toHaveLength(1);
+    expect(rest).toMatchObject({ relatedSupplies: [], relatedComplete: true });
+    expect(relatedContracts).toEqual([
+      expect.objectContaining({
+        ...{ id: product.id, kind: 'contract', name: CONTRACT.name },
+        payments: [expect.objectContaining({ amount: 220, every: 1 })],
+        nextDeadline: expect.objectContaining({ name: '更新' }) as unknown,
+      }),
+    ]);
+    expect((await detail(home)).relatedContracts).toHaveLength(1);
   });
 
   it('足すだけで、いまの対象は外さない。もう付いていれば書かない', async () => {
@@ -105,7 +102,7 @@ describe('付ける', () => {
     expect(await targetsIn(id)).toEqual([{ id: gone }, { id: car }]);
   });
 
-  it('10 個を超えず、契約のほかには付けられない', async () => {
+  it('10 個を超えず、契約と消耗品のほかには付けられない', async () => {
     const { editor, add, link, targetsIn } = await setUp();
     const ids = [];
     for (let index = 0; index < 11; index += 1)
@@ -120,7 +117,10 @@ describe('付ける', () => {
       ['update_product', { id: ids[1], version: 1, targetIds: [ids[0]] }],
     ] as const) {
       const { text, isError } = await editor.result(name, input);
-      expect([isError, text]).toEqual([true, expect.stringContaining('targetIds は contract')]);
+      expect([isError, text]).toEqual([
+        true,
+        expect.stringContaining('targetIds は contract・supply'),
+      ]);
     }
   });
 
@@ -257,9 +257,9 @@ describe('対象から契約を探す', () => {
     made.push(await add({ ...link(car), name: '解約した保険', disposedOn: '2026-12-01' }));
     await add({ ...CONTRACT, name: '関係のない契約' });
 
-    const { relatedContracts, message } = await detail(car);
-    expect(relatedContracts?.complete).toBe(false);
-    expect(relatedContracts?.contracts.map(({ id }) => id)).toEqual(made.slice(0, 1));
+    const { relatedContracts, relatedComplete, message } = await detail(car);
+    expect(relatedComplete).toBe(false);
+    expect(relatedContracts?.map(({ id }) => id)).toEqual(made.slice(0, 1));
     expect(message).toContain('targetId');
 
     const found: string[] = [];
@@ -285,10 +285,9 @@ describe('対象から契約を探す', () => {
     const car = await addShared(owner, CAR);
     for (let index = 0; index < 41; index += 1) await addShared(owner, { name: '品' });
     const contract = await addShared(owner, { ...CONTRACT, targets: [{ id: car }] });
-    const { relatedContracts, message } = await agent.read<Detail>('get_product', {
-      ...{ vault, id: car },
-    });
-    expect(relatedContracts).toEqual({ contracts: [], complete: false });
+    const found = await agent.read<Detail>('get_product', { vault, id: car });
+    const { message } = found;
+    expect(found).toMatchObject({ relatedContracts: [], relatedComplete: false });
     expect(message).toContain('同じ vault');
     const first = await agent.read('find_products', { vault, targetId: car });
     const { cursor } = first;
@@ -338,17 +337,18 @@ describe('対象から契約を探す', () => {
     await add({ kind: 'person', name: 'はると' });
     await add({ kind: 'asset', name: 'みなも食品', asset: { type: 'stock-jp' } });
     await add({ kind: 'todo', name: '架空の用事' });
-    expect((await detail(car)).relatedContracts).toEqual({ contracts: [], complete: true });
+    const none = { relatedContracts: [], relatedSupplies: [] };
+    expect(await detail(car)).toMatchObject({ ...none, relatedComplete: true });
     // 形の合わない暗号文
     await library.add();
-    expect((await detail(car)).relatedContracts).toEqual({ contracts: [], complete: false });
+    expect(await detail(car)).toMatchObject({ ...none, relatedComplete: false });
     const narrow = new Agent(
       server,
       (await connect(browser, account, { assetScope: 'none' })).text,
     );
-    expect((await narrow.read<Detail>('get_product', { id: car })).relatedContracts).toEqual({
-      contracts: [],
-      complete: true,
+    expect(await narrow.read<Detail>('get_product', { id: car })).toMatchObject({
+      ...none,
+      relatedComplete: true,
     });
   });
 

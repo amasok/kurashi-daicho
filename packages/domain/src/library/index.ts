@@ -40,12 +40,16 @@ export {
   parseCalendarDate,
 } from './calendar-date.ts';
 export {
-  canBeTarget,
-  isContractOf,
+  canBeTargetOf,
+  changeTargets,
+  isLinkedTo,
+  isPersonTarget,
+  type LinkingKind,
+  linkingKindsOf,
   nameWithTarget,
   TARGET_KINDS,
   targetIdsOf,
-  changeTargets,
+  targetOf,
 } from './contract-target.ts';
 export {
   actionOf,
@@ -60,6 +64,7 @@ export {
   nearestDeadline,
   nextDueOn,
   NOTICE_CHOICES,
+  usableNotice,
   NOTICE_WHEN_CHOSEN,
   noticeDaysOf,
   shownDeadlines,
@@ -664,6 +669,7 @@ export {
   MAX_TRADES,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
+  MAX_ORDER_NUMBER_LENGTH,
   MAX_PAYMENTS,
   MAX_PAYOUT_RATIO,
   MAX_PERIOD_MONTHS,
@@ -682,6 +688,7 @@ export {
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTIES,
   MAX_WARRANTY_MONTHS,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   MIN_FILLS,
   MIN_QUANTITY,
@@ -727,5 +734,10 @@ export {
   type WarrantyState,
   warrantyState,
 } from './warranty.ts';
-export { nameWarranty, type WarrantyNames, withWarrantyIds } from './warranty-names.ts';
+export {
+  nameWarranty,
+  type WarrantyNames,
+  type WarrantyTerms,
+  withWarrantyIds,
+} from './warranty-names.ts';
 export { isRoutinePaid, paidDividendId } from './paid-dividend.ts';

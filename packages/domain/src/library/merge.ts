@@ -278,7 +278,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割・契約の対象は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割・対象は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(given: ProductVersions, choices: Choices = {}): MergeResult {
@@ -584,7 +584,7 @@ const withEntered = (
 
 /** 保証・書類・リンクの中で、ほかの所と別に比べる項目 */
 const JOINED_FIELDS = {
-  warranties: ['name', 'maker', 'model'],
+  warranties: ['name', 'maker', 'model', 'covers', 'contact'],
   documents: ['warrantyId'],
   links: ['warrantyId'],
 } as const;

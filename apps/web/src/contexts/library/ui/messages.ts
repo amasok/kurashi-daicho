@@ -368,6 +368,8 @@ export const ITEM_NAMES = {
   place: '設置場所',
   purchasedOn: '購入日',
   price: '購入価格',
+  shop: '購入先',
+  orderNumber: '注文番号',
   note: 'メモ',
   siteUrl: '公式サイト',
   disposedOn: '手放した日',

@@ -28,6 +28,7 @@ import {
   MAX_HISTORY,
   MAX_PAYMENTS,
   nextDueOn,
+  noticeDaysOf,
   type Payment,
   payingOf,
   percentOfRate,
@@ -37,6 +38,8 @@ import {
   sameToAgent,
   twinsOf,
   unknownPayments,
+  usableNotice,
+  type Warranty,
   withFormat,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
@@ -116,6 +119,7 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       return {
         ...{ id, name, action, dueOn, months },
         nextDueOn: action === 'auto' ? nextDueOn(deadline, today) : undefined,
+        noticeDays: noticeDaysOf(product, deadline),
       };
     }),
     payments: product.payments?.map((payment) => {
@@ -160,6 +164,8 @@ export const LIMITED_FIELDS = [
   'place',
   'purchasedOn',
   'price',
+  'shop',
+  'orderNumber',
   'siteUrl',
   'warranties',
   'cancellation',
@@ -245,6 +251,8 @@ export interface DeadlineToAdd {
   readonly action: DeadlineAction;
   readonly dueOn: string;
   readonly months?: number | undefined;
+  /** 何日前に知らせるか。[] は知らせない。なければ、名前と種類で決まる */
+  readonly noticeDays?: readonly number[] | undefined;
 }
 
 export interface PaymentToAdd {
@@ -495,19 +503,42 @@ function deadlineOf(
   change: Omit<DeadlineChange, 'id'>,
   found?: Deadline,
 ): Deadline {
-  const { name: given, action, dueOn = found?.dueOn, months, ...rest } = change;
+  const { name: given, action, dueOn = found?.dueOn, months, noticeDays, ...rest } = change;
   allRead(rest);
   const name = sameToAgent(given, found?.name) ?? found?.name ?? '';
   // 長さのない `auto` は `renew` と見せている。長さだけを渡されても、自動で続くものに変えない
   const kept = found && months !== undefined ? actionOf(found) : found?.action;
   const length = months ?? (found ? found.months : initialMonths(kind, name));
-  return {
+  const deadline = {
     ...found,
     ...{ id, name, dueOn },
     action: action ?? kept,
     months: action === 'end' ? undefined : length,
   } as unknown as Deadline;
+  return withNotice(deadline, noticeDays, found && noticeDaysOf({ kind }, deadline));
 }
+
+/**
+ * 知らせる日を、渡されたものにする。いまと同じなら、替えない。見せた日を送り返されただけで、決まりに任せていたものを、
+ * 人が選んだことにしないため
+ * @param current 直すものなら、渡されなかったときに使われる日。新しく足すなら undefined
+ */
+export function withNotice<Item extends Deadline | Warranty>(
+  item: Item,
+  given: readonly number[] | undefined,
+  current: readonly number[] | undefined,
+): Item {
+  if (!given) return item;
+  const notice = usableNotice(given);
+  return current && isEqual(notice, current) ? item : { ...item, notice };
+}
+
+/** 保証の、何日前に知らせるか */
+export const warrantyNotice = (
+  product: Pick<AnyProduct, 'kind'>,
+  { notice }: Pick<Warranty, 'notice'>,
+): readonly number[] =>
+  noticeDaysOf(product, { item: 'warranty', name: '', action: 'end', ...(notice && { notice }) });
 
 /**
  * 画面で直すのと同じ。2 台が別々に入れて隠れているほうは、一緒に消す。残すと、直す前のものが出てくる。

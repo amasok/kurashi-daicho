@@ -40,7 +40,11 @@ export const MAX_WARRANTY_MONTHS = 1200;
 export const MAX_WARRANTIES = 20;
 /** 保証の名前・メーカー・型番の長さの上限 */
 export const MAX_WARRANTY_TEXT_LENGTH = 40;
-/** 1 つの契約に付けられる対象の数 */
+/** 保証の、対象になるものと連絡先の長さの上限 */
+export const MAX_WARRANTY_TERMS_LENGTH = 100;
+/** 注文番号の長さの上限。購入先は `MAX_SHOP_LENGTH` */
+export const MAX_ORDER_NUMBER_LENGTH = 40;
+/** 1 つの契約か消耗品に付けられる対象の数 */
 export const MAX_TARGETS = 10;
 /** 1 つの記録に入れられる期限の数 */
 export const MAX_DEADLINES = 20;
@@ -135,6 +139,10 @@ export type Warranty = {
   /** 製品のものと違うときの、機材のメーカーと型番 */
   readonly maker?: string;
   readonly model?: string;
+  /** 対象になるもの。「部品と出張費。消耗部品は除く」 */
+  readonly covers?: string;
+  /** 連絡先。電話番号か URL か、窓口の名前。文字として出す */
+  readonly contact?: string;
   /** なければ、製品の購入日から数える */
   readonly startsOn?: CalendarDate;
   /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
@@ -232,10 +240,12 @@ export interface HistoryEntry {
   readonly note?: string;
 }
 
-/** 契約の対象。製品・車・家のどれか (`contract-target.ts`) */
+/** 契約か消耗品の対象。製品・車・家か、契約なら人 (`contract-target.ts`) */
 export interface ContractTarget {
   /** 同じ保管庫の記録の ID */
   readonly id: string;
+  /** 人だけ `person`。ほかの種類には入れない。人を見せていないエージェントに、対象を開かずに隠すため */
+  readonly kind?: string;
 }
 
 /** 消耗品の、1 回に買う標準の量。「1.5 kg」「20 本」 */
@@ -854,6 +864,10 @@ export interface Product {
   readonly purchasedOn?: CalendarDate;
   /** 購入価格。税込みの円 */
   readonly price?: number;
+  /** 購入先。製品と車だけ。買った記録などの、1 回ごとの `shop` とは別 */
+  readonly shop?: string;
+  /** 注文番号。製品と車だけ */
+  readonly orderNumber?: string;
   /** 改行も入る */
   readonly note?: string;
   /** 製品の公式サイト。リンクと同じく `isLinkUrl` に合うもの */
@@ -893,7 +907,7 @@ export interface Product {
   /** `tradeFolded` から外れた、その前の ID。古い順 */
   readonly tradeFoldedIds?: readonly string[];
   readonly rounds?: readonly LotRounds[];
-  /** 契約だけ */
+  /** 契約と消耗品だけ */
   readonly targets?: readonly ContractTarget[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
@@ -1002,6 +1016,8 @@ const WARRANTY = {
   name: optional(isAnyText),
   maker: optional(isAnyText),
   model: optional(isAnyText),
+  covers: optional(isAnyText),
+  contact: optional(isAnyText),
   startsOn: optional(isDate),
   months: optional(integer(1, MAX_WARRANTY_MONTHS)),
   endsOn: optional(isDate),
@@ -1061,7 +1077,10 @@ const HISTORY = {
   note: optional(isAnyText),
 } satisfies Record<keyof HistoryEntry, Check>;
 
-const TARGET = { id: isId } satisfies Record<keyof ContractTarget, Check>;
+const TARGET = { id: isId, kind: optional(isAnyText) } satisfies Record<
+  keyof ContractTarget,
+  Check
+>;
 
 const STANDARD = {
   quantity: isNumber,
@@ -1438,6 +1457,8 @@ const PRODUCT = {
   place: optional(isText),
   purchasedOn: optional(isDate),
   price: optional(integer(0, MAX_PRICE)),
+  shop: optional(isAnyText),
+  orderNumber: optional(isAnyText),
   note: optional(textWithin(MAX_NOTE_LENGTH)),
   siteUrl: optional(isLinkUrl),
   disposedOn: optional(isDate),

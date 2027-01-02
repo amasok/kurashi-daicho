@@ -197,7 +197,7 @@ describe('直す', () => {
     expect(product?.links.map(({ warrantyId }) => warrantyId)).toEqual([W1, W2, W2]);
     expect(await editor.read('get_product', { id })).toEqual({
       ...product,
-      relatedContracts: { contracts: [], complete: true },
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
     });
   });
 

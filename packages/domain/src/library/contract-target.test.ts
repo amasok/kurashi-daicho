@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { addedByAgent, editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { undone } from './agent-undo.ts';
 import {
-  canBeTarget,
+  canBeTargetOf,
   changeTargets,
-  isContractOf,
+  isLinkedTo,
+  linkingKindsOf,
   nameWithTarget,
   targetIdsOf,
+  targetOf,
 } from './contract-target.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct as parsePrevious } from './previous-product.fixture.ts';
@@ -36,23 +38,51 @@ const merged = (base: Product | null, mine: Product, theirs: Product): Product =
   return result.product;
 };
 
-it('対象になれるのは、製品・車・家だけ。種類がなければ製品', () => {
-  expect(canBeTarget({})).toBe(true);
-  const kinds = ['product', 'car', 'home', 'contract', 'supply', 'asset', 'person', 'todo'];
-  expect(kinds.filter((kind) => canBeTarget({ kind }))).toEqual(['product', 'car', 'home']);
+const KINDS = ['product', 'car', 'home', 'contract', 'supply', 'asset', 'person', 'todo'];
+
+it('契約は製品・車・家・人、消耗品は製品・車・家に付けられる。種類がなければ製品', () => {
+  const targetsOf = (from: 'contract' | 'supply' | 'car') =>
+    KINDS.filter((kind) => canBeTargetOf(from, { kind }));
+  expect(canBeTargetOf('supply', {})).toBe(true);
+  expect(targetsOf('contract')).toEqual(['product', 'car', 'home', 'person']);
+  expect(targetsOf('supply')).toEqual(['product', 'car', 'home']);
+  expect(targetsOf('car')).toEqual([]);
 });
 
-it('契約のほかに付いた対象は、ないものとして読む', () => {
-  expect(isContractOf(linked(1), id(1))).toBe(true);
-  expect(isContractOf(linked(1), id(2))).toBe(false);
-  expect(isContractOf({ ...linked(1), kind: 'car' }, id(1))).toBe(false);
+it('対象の側から、付けられる種類が分かる', () => {
+  const linking = Object.fromEntries(KINDS.map((kind) => [kind, linkingKindsOf({ kind })]));
+  const both = ['contract', 'supply'];
+  expect(linking).toEqual({
+    ...{ product: both, car: both, home: both, person: ['contract'] },
+    ...{ contract: [], supply: [], asset: [], todo: [] },
+  });
+});
+
+it('人だけ、種類も入れる。前の内容に戻しても残る', () => {
+  const person = targetOf(id(1), { kind: 'person' });
+  expect([person, targetOf(id(2), { kind: 'car' }), targetOf(id(3), {})]).toEqual([
+    { id: id(1), kind: 'person' },
+    { id: id(2) },
+    { id: id(3) },
+  ]);
+  const before = change(CONTRACT, { add: [person] });
+  const after = editedByAgent(before, change(before, { remove: [id(1)] }), '架空', 5);
+  const back = undone(after, after, [`target:${id(1)}`], 9);
+  expect(back).toMatchObject({ targets: [person] });
+});
+
+it('契約と消耗品のほかに付いた対象は、ないものとして読む', () => {
+  expect(isLinkedTo(linked(1), id(1))).toBe(true);
+  expect(isLinkedTo(linked(1), id(2))).toBe(false);
+  expect(isLinkedTo({ ...linked(1), kind: 'supply' }, id(1))).toBe(true);
+  expect(isLinkedTo({ ...linked(1), kind: 'car' }, id(1))).toBe(false);
 });
 
 describe('付け外し', () => {
   it('もうあるものは足さず、ないものは外さない。何も変わらなければ、そのまま返す', () => {
     const product = linked(1, 2);
-    expect(change(product, { add: [id(2)], remove: [id(3)] })).toBe(product);
-    const changed = change(product, { add: [id(3), id(3)], remove: [id(1)] });
+    expect(change(product, { add: [{ id: id(2) }], remove: [id(3)] })).toBe(product);
+    const changed = change(product, { add: [{ id: id(3) }, { id: id(3) }], remove: [id(1)] });
     expect(ids(changed)).toEqual([id(2), id(3)]);
     expect(changed.editedAt).toBe(9);
   });
@@ -61,28 +91,36 @@ describe('付け外し', () => {
     expect(change(linked(1), { remove: [id(1)] })).toEqual({ ...CONTRACT, editedAt: 9 });
   });
 
-  it('契約のほかには付けられない', () => {
-    expect(changeTargets({ ...CONTRACT, kind: 'car' }, { add: [id(1)] }, 9)).toBe('not-contract');
+  it('契約と消耗品のほかには付けられない', () => {
+    expect(changeTargets({ ...CONTRACT, kind: 'car' }, { add: [{ id: id(1) }] }, 9)).toBe(
+      'not-linkable',
+    );
   });
 
   it('上限まで付けられる。2 台の分をまとめて超えても、読めて、減らせる', () => {
     const full = linked(...range(1, MAX_TARGETS - 1));
-    expect(ids(change(full, { add: [id(50)] }))).toHaveLength(MAX_TARGETS);
-    expect(changeTargets(full, { add: [id(50), id(51)] }, 9)).toBe('too-many-targets');
+    expect(ids(change(full, { add: [{ id: id(50) }] }))).toHaveLength(MAX_TARGETS);
+    expect(changeTargets(full, { add: [{ id: id(50) }, { id: id(51) }] }, 9)).toBe(
+      'too-many-targets',
+    );
 
-    const over = merged(full, change(full, { add: [id(60)] }), change(full, { add: [id(70)] }));
+    const over = merged(
+      full,
+      change(full, { add: [{ id: id(60) }] }),
+      change(full, { add: [{ id: id(70) }] }),
+    );
     expect(ids(over)).toHaveLength(MAX_TARGETS + 1);
     expect(parseProduct(JSON.stringify(over)).status).toBe('editable');
     expect(ids(change(over, { remove: [id(1)] }))).toHaveLength(MAX_TARGETS);
-    expect(changeTargets(over, { add: [id(80)] }, 9)).toBe('too-many-targets');
+    expect(changeTargets(over, { add: [{ id: id(80) }] }, 9)).toBe('too-many-targets');
   });
 });
 
 describe('まとめる', () => {
   it('2 台で別々に足せば両方残り、片方だけが外したものは外れる', () => {
     const base = linked(1, 2);
-    const mine = change(base, { add: [id(3)], remove: [id(1)] });
-    const theirs = change(base, { add: [id(4)] });
+    const mine = change(base, { add: [{ id: id(3) }], remove: [id(1)] });
+    const theirs = change(base, { add: [{ id: id(4) }] });
     expect(ids(merged(base, mine, theirs)).toSorted()).toEqual([id(2), id(3), id(4)]);
   });
 
@@ -118,7 +156,7 @@ describe('エージェントの印', () => {
     const before = linked(1);
     const after = editedByAgent(
       before,
-      change(before, { add: [id(2)], remove: [id(1)] }),
+      change(before, { add: [{ id: id(2) }], remove: [id(1)] }),
       ...(['架空', 5] as const),
     );
     expect(uncheckedItems(after).toSorted()).toEqual([key(1), key(2)]);
@@ -130,7 +168,7 @@ describe('エージェントの印', () => {
     const before = linked(1, 2);
     const after = editedByAgent(
       before,
-      change(before, { add: [id(3)], remove: [id(1)] }),
+      change(before, { add: [{ id: id(3) }], remove: [id(1)] }),
       ...(['架空', 5] as const),
     );
     const back = undone(after, after, [key(1), key(3)], 9);

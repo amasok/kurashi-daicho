@@ -188,7 +188,8 @@ describe('読む', () => {
     const id = await register({});
     expect(Object.keys(await agent.read('get_product', { id })).sort()).toEqual(
       [
-        ...['documents', 'id', 'links', 'manual', 'name', 'picture', 'relatedContracts'],
+        ...['documents', 'id', 'links', 'manual', 'name', 'picture'],
+        ...['relatedComplete', 'relatedContracts', 'relatedSupplies'],
         ...['version', 'warranties'],
       ].sort(),
     );
@@ -276,7 +277,10 @@ describe('足す', () => {
       [{ deadlines: [{ ...deadline, name: '' }] }, 'deadlines の name'],
       [{ deadlines: [{ ...deadline, name: 'ひ'.repeat(101) }] }, 'deadlines の name'],
       [{ deadlines: [{ ...deadline, dueOn: '2027-02-29' }] }, 'deadlines の dueOn'],
-      [{ deadlines: [{ ...deadline, notice: [] }] }, 'name・action・dueOn・months だけ'],
+      [
+        { deadlines: [{ ...deadline, notice: [] }] },
+        'name・action・dueOn・months・noticeDays だけ',
+      ],
       [{ deadlines: Array(21).fill(deadline) }, '20 個'],
       [{ payments: [{ ...payment, amount: 1.5 }] }, 'payments の amount'],
       [{ payments: [{ ...payment, amount: 1_000_000_000 }] }, 'payments の amount'],

@@ -1,13 +1,25 @@
-import { canBeTarget, MAX_TARGETS, type Product, targetIdsOf } from '@torisetsu/domain/library';
+import {
+  canBeTargetOf,
+  type ContractTarget,
+  type Kind,
+  MAX_TARGETS,
+  targetOf,
+} from '@torisetsu/domain/library';
 import { shownKind } from './entries.ts';
 import type { CountedSession, ToolDependencies } from './ports.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import type { VaultKeys } from './session.ts';
 
-// 契約の対象を、ID をまとめて 1 つの文で読む (docs/contract-targets.md の「エージェント」)
+// 契約と消耗品の対象を、ID をまとめて 1 つの文で読む (docs/contract-targets.md の「エージェント」)
 
 /** 1 回に開く大きさ。`find_products` の 1 ページと同じ (docs/stage-4.md の「CPU」) */
 const TARGET_BYTES = 100 * 1024;
+
+/** 対象を付ける記録の種類と、対象の ID */
+interface Links {
+  readonly from: Kind;
+  readonly ids: readonly string[];
+}
 
 /**
  * 渡した順の、対象の記録。ない・消した・開けない・対象になれない種類・見せない種類は、どれも `missing` にし、分けない。
@@ -18,7 +30,7 @@ async function openTargets(
   reader: ToolDependencies['products'],
   session: CountedSession,
   keys: VaultKeys,
-  ids: readonly string[],
+  { from, ids }: Links,
   at: number,
 ): Promise<readonly (AnyProduct | 'missing' | 'not-read')[] | undefined> {
   const found = await reader.choose(session, [{ ids, recordBytes: TARGET_BYTES }], at);
@@ -36,42 +48,49 @@ async function openTargets(
         // 資産は開かないので、株式分割の日は要らない
         undefined,
       );
-      return product && product !== HIDDEN && canBeTarget(product) ? product : 'missing';
+      return product && product !== HIDDEN && canBeTargetOf(from, product) ? product : 'missing';
     }),
   );
 }
 
 /**
- * 新しく付ける ID が、どれも使う保管庫の、消していない製品・車・家か。読む大きさを超えたときも、ほかの理由と分けない
- * @param before 直す前の記録。もう付いているものは確かめない
- * @returns トークンか保管庫がもう使えなければ undefined
+ * 新しく付ける対象を、記録に入れる形にする
+ * @returns どれかが、使う保管庫の、消していない、対象になれる記録でなければ 'unknown-target'。読む大きさを超えたときも、
+ * ほかの理由と分けない。トークンか保管庫がもう使えなければ undefined
  */
-export async function areTargetsKnown(
+export async function readTargets(
   reader: ToolDependencies['products'],
   session: CountedSession,
   keys: VaultKeys,
-  { before, ids }: { readonly before?: Product; readonly ids: readonly string[] },
+  links: Links,
   at: number,
-): Promise<boolean | undefined> {
-  const linked = before ? targetIdsOf(before) : [];
-  const added = ids.filter((id) => !linked.includes(id));
-  if (added.length === 0) return true;
-  const opened = await openTargets(reader, session, keys, added, at);
-  return opened?.every((each) => typeof each === 'object');
+): Promise<readonly ContractTarget[] | 'unknown-target' | undefined> {
+  if (links.ids.length === 0) return [];
+  const opened = await openTargets(reader, session, keys, links, at);
+  const targets = opened?.flatMap((each, index) =>
+    typeof each === 'object' ? [targetOf(links.ids[index] ?? '', each)] : [],
+  );
+  return targets && targets.length < links.ids.length ? 'unknown-target' : targets;
 }
 
 /**
- * 契約に付いている対象。開けないものも、外せるように ID を返す
+ * 付いている対象。開けないものも、外せるように ID を返す
  * @returns トークンか保管庫がもう使えなければ undefined
  */
 export async function shownTargets(
   reader: ToolDependencies['products'],
   session: CountedSession,
   keys: VaultKeys,
-  ids: readonly string[],
+  { from, ids }: Links,
   at: number,
 ) {
-  const opened = await openTargets(reader, session, keys, ids.slice(0, MAX_TARGETS), at);
+  const opened = await openTargets(
+    reader,
+    session,
+    keys,
+    { from, ids: ids.slice(0, MAX_TARGETS) },
+    at,
+  );
   return (
     opened &&
     ids.map((id, index) => {

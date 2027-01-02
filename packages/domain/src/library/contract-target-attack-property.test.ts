@@ -13,13 +13,14 @@ const CONTRACT: Product = {
   ...{ warranties: [], documents: [], editedAt: 1 },
 };
 const targetId = fc.nat({ max: 23 }).map((each) => id(each + 1));
+const target = targetId.map((each) => ({ id: each }));
 const base = fc.uniqueArray(targetId, { maxLength: MAX_TARGETS }).map((ids): Product => ({
   ...CONTRACT,
   ...(ids.length > 0 && { targets: ids.map((each) => ({ id: each })) }),
 }));
 const operations = fc.array(
   fc.record({
-    add: fc.array(targetId, { maxLength: 4 }),
+    add: fc.array(target, { maxLength: 4 }),
     remove: fc.array(targetId, { maxLength: 4 }),
   }),
   { maxLength: 6 },
@@ -70,7 +71,7 @@ it('上限を超えた契約は、増やせず、減らせる', async () => {
       fc.nat({ max: 19 }),
       (ids, added, at) => {
         const over: Product = { ...CONTRACT, targets: ids.map((each) => ({ id: each })) };
-        const grown = changeTargets(over, { add: [added] }, 2);
+        const grown = changeTargets(over, { add: [{ id: added }] }, 2);
         expect(grown).toBe(ids.includes(added) ? over : 'too-many-targets');
         const remove = [ids[at % ids.length] ?? ''];
         const less = changeTargets(over, { remove }, 2);
@@ -101,7 +102,7 @@ it('いっぱいの契約で入れ替えたものは、まとめて戻せる。�
   const [removed, added] = [id(1), id(50)];
   const after = editedByAgent(
     full,
-    operated(full, [{ add: [added], remove: [removed] }], 2),
+    operated(full, [{ add: [{ id: added }], remove: [removed] }], 2),
     ...(['架空の係', 3] as const),
   );
   const back = undone(after, after, uncheckedItems(after), 4);
