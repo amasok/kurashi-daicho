@@ -1719,6 +1719,11 @@
   font-size: 16px;
 }
 
+/* 番号の右の空いた所に触れて、電話をかけてしまわないように、文字の幅だけにする */
+.figures .site-link {
+  align-self: flex-start;
+}
+
 /* 「金額を直す」 */
 .current-price {
   display: flex;

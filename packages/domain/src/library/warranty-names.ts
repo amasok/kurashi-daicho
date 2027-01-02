@@ -1,11 +1,18 @@
 import { markItemChecked } from './agent-mark.ts';
-import { without } from './entries.ts';
+import { hasTerms, without } from './entries.ts';
 import { itemKey } from './items.ts';
 import type { Product, ProductDocument, ProductLink, Warranty } from './product.ts';
 
 export type WarrantyNames = Pick<Warranty, 'name' | 'maker' | 'model'>;
 /** 項目ごと渡さなければ、変えない。undefined なら、なくす */
 export type WarrantyTerms = { readonly [Name in 'covers' | 'contact']?: string | undefined };
+
+/** 渡さなかった、対象になるものか連絡先がある。画面に出していないので、確かめたことにしない */
+const hidesTerms = ({ covers, contact }: Warranty, given: WarrantyTerms): boolean =>
+  hasTerms({
+    ...(!('covers' in given) && covers !== undefined && { covers }),
+    ...(!('contact' in given) && contact !== undefined && { contact }),
+  });
 
 /** 保証の名前・メーカー・型番と、対象になるもの・連絡先だけを変える。名前・メーカー・型番は、渡さなければなくす。期限と知らせる日は、そのまま残す */
 export const nameWarranty = (
@@ -14,7 +21,9 @@ export const nameWarranty = (
   names: WarrantyNames & WarrantyTerms,
   now: number,
 ): Product => ({
-  ...markItemChecked(product, itemKey('warranty', id)),
+  ...(product.warranties.some((warranty) => warranty.id === id && hidesTerms(warranty, names))
+    ? product
+    : markItemChecked(product, itemKey('warranty', id))),
   warranties: product.warranties.map((warranty) =>
     warranty.id === id
       ? (Object.fromEntries(

@@ -1,5 +1,11 @@
 // 購入先・注文番号と、保証の対象になるもの・連絡先。店・番号・URL は架空のもの
-import { addedByAgent, editedByAgent, type Product } from '@torisetsu/domain/library';
+import {
+  addedByAgent,
+  editedByAgent,
+  nameWarranty,
+  type Product,
+  withNotice,
+} from '@torisetsu/domain/library';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -152,6 +158,16 @@ describe('連絡先の行き先', () => {
     expect(isUncheckedWarranty(product, WARRANTY.id)).toBe(false);
     const added = addedByAgent(product, '架空のエージェント', 9);
     expect(isUncheckedWarranty(added, WARRANTY.id)).toBe(true);
+    // 連絡先の出ていない画面で直しても、確かめたことにしない
+    const renamed = nameWarranty(added, WARRANTY.id, { name: 'パネル' }, 10);
+    expect(isUncheckedWarranty(renamed, WARRANTY.id)).toBe(true);
+    const muted = withNotice(added, { item: 'warranty', id: WARRANTY.id }, [], 10);
+    expect(isUncheckedWarranty(muted, WARRANTY.id)).toBe(true);
+    const edited = nameWarranty(added, WARRANTY.id, { name: 'パネル', ...TERMS }, 10);
+    expect(isUncheckedWarranty(edited, WARRANTY.id)).toBe(false);
+    const plain = made({ warranties: [{ ...WARRANTY, covers: '', contact: '' }] });
+    const named = nameWarranty(addedByAgent(plain, '架空', 9), WARRANTY.id, { name: '本体' }, 10);
+    expect(isUncheckedWarranty(named, WARRANTY.id)).toBe(false);
     const saved = applyInput(added, toInput(added), 10);
     expect(saved && isUncheckedWarranty(saved, WARRANTY.id)).toBe(false);
   });
