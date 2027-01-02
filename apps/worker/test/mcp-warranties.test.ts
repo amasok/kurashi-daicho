@@ -195,7 +195,10 @@ describe('直す', () => {
     ]);
     expect(linksOf(record)).toEqual([W1, W2, W2]);
     expect(product?.links.map(({ warrantyId }) => warrantyId)).toEqual([W1, W2, W2]);
-    expect(await editor.read('get_product', { id })).toEqual(product);
+    expect(await editor.read('get_product', { id })).toEqual({
+      ...product,
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
+    });
   });
 
   it('結び付きと名前を消すには、「削除」の許可が要る', async () => {

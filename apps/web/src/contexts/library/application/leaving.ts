@@ -3,6 +3,7 @@ import { type FileShelf, toUnsent } from './files.ts';
 import { heldMark } from './held.ts';
 import { idFrom } from './ids.ts';
 import { isPending, rewrite, withoutPending } from './outbox.ts';
+import { withTargetsIn } from './moving.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
 import { editable, EMPTY, latestOf, type Shelf, type Shown } from './shelf.ts';
 import type { WriteProblem } from './state.ts';
@@ -48,7 +49,8 @@ interface Place {
 
 /**
  * 送れない変更を、自分だけの保管庫に、新しい製品として入れる。書類は、この端末にあるものだけを、
- * 新しい ID と鍵で暗号化し直す。入れてから、元の変更を消す
+ * 新しい ID と鍵で暗号化し直す。別の保管庫から入れるなら、対象も外れる。入れてから、元の変更を消す
+ * @param shelves 開いている保管庫。続けて移した対象をたどる
  * @param withPrices 見えている値段を記録に写す。ID が変わると、値段の記録から引けなくなるため
  * @param placed 新しい製品として入れた。元を消す前に呼ぶ
  * @returns `lost` は、端末になくて入らなかった書類。`problem` は、入れたが、元の変更を消せなかった理由
@@ -58,6 +60,7 @@ export async function moveOut(
   seen: string,
   from: Place,
   to: Place,
+  shelves: readonly Shelf[],
   withPrices: (product: Product) => Product,
   placed: (newId: string) => void,
 ): Promise<
@@ -67,7 +70,9 @@ export async function moveOut(
   if (!shown || heldMark(shown) !== seen) return 'changed';
   const latest = editable(latestOf(shown));
   if (!latest || latest.deletedAt !== undefined) return 'locked';
-  const product = withPrices(latest);
+  const product = withTargetsIn(withPrices(latest), {
+    ...{ from: from.shelf, to: to.shelf, shelves },
+  });
   const newId = await idFrom(`${from.shelf.vault.id} ${seen}`);
   const finish = async (lost: readonly LostDocument[]) => {
     placed(newId);

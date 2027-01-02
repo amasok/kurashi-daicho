@@ -9,6 +9,7 @@ import {
   KINDS,
   linkHost,
   nearestWarranty,
+  uncheckedItems,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import {
@@ -48,6 +49,7 @@ import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
 import { askedPath, editPath } from './navigation.ts';
+import { Related, StillRunning, Targets } from './related.tsx';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
@@ -124,6 +126,7 @@ export function ProductScreen({
       onDone={() => {
         setMoved(partingOf(product).moved);
       }}
+      notice={<StillRunning entries={state.entries} target={entry} Link={navigation.Link} />}
     />
   );
   /** 満期の来た債券。することがあるので、上に出す */
@@ -232,6 +235,7 @@ export function ProductScreen({
           ) : (
             <AssetSections {...sections} countsBenefits={state.countsBenefits} />
           ))}
+        <Targets {...sections} state={state} />
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         {(!isAsset || product.deadlines !== undefined) && <Deadlines {...sections} />}
@@ -239,9 +243,14 @@ export function ProductScreen({
         <CarLogLink {...sections} />
         {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
+        <Related {...sections} entries={state.entries} />
         <Payments {...sections} />
         {((accepts(kind, 'cancellation') && !disposed) || product.cancellation !== undefined) && (
-          <CancellationNote cancellation={product.cancellation} viewOnly={viewOnly} />
+          <CancellationNote
+            cancellation={product.cancellation}
+            unchecked={uncheckedItems(product).includes('cancellation')}
+            viewOnly={viewOnly}
+          />
         )}
         <Facts product={product} />
         {accepts(kind, 'vehicle') && <VehicleFacts {...sections} />}
@@ -319,9 +328,10 @@ export function ProductScreen({
 
 /** 設置場所と、買ったときのことと、公式サイト。1 つも入っていなければ出さない */
 function Facts({ product }: { product: ProductEntry['product'] }) {
-  const { place, purchasedOn, price, siteUrl } = product;
+  const { place, purchasedOn, price, shop, orderNumber, siteUrl } = product;
   const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
-  if ([place, purchasedOn, price, siteHost].every((fact) => fact === undefined)) return null;
+  const facts = [place, purchasedOn, price, shop, orderNumber, siteHost];
+  if (facts.every((fact) => fact === undefined)) return null;
   return (
     <section className="section" aria-label="くわしいこと">
       <dl className="facts">
@@ -344,6 +354,15 @@ function Facts({ product }: { product: ProductEntry['product'] }) {
               <Amount value={price} />
             </dd>
           </div>
+        )}
+        {(['shop', 'orderNumber'] as const).map(
+          (name) =>
+            product[name] !== undefined && (
+              <div key={name}>
+                <dt>{ITEM_NAMES[name]}</dt>
+                <dd className="place">{product[name]}</dd>
+              </div>
+            ),
         )}
         {siteHost !== undefined && (
           <div className="wide">

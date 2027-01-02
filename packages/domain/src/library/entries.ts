@@ -10,6 +10,7 @@ import {
   MAX_PAYMENTS,
   type Payment,
   type Product,
+  type Warranty,
 } from './product.ts';
 
 // 期限・支払い・更新と金額の記録を、1 つずつ足す・直す・消す。値の決まりは、入力の側で確かめる。
@@ -126,6 +127,10 @@ export const removeNote = (product: Product, now: number): Product => ({
   editedAt: now,
 });
 
+/** 保証に、対象になるものか連絡先がある */
+export const hasTerms = ({ covers, contact }: Pick<Warranty, 'covers' | 'contact'>): boolean =>
+  covers !== undefined || contact !== undefined;
+
 /** 何日前に知らせるかだけを変える。undefined なら、初めの値に戻す */
 export function withNotice(
   product: Product,
@@ -137,7 +142,11 @@ export function withNotice(
     entries.map((found) =>
       found.id === id ? ({ ...without(found, ['notice']), ...(notice && { notice }) } as T) : found,
     );
-  const marked = checked(product, item, [id]);
+  // 知らせる日の画面には、連絡先が出ていない。見ていないものを、確かめたことにしない
+  const hidesTerms =
+    item === 'warranty' &&
+    product.warranties.some((warranty) => warranty.id === id && hasTerms(warranty));
+  const marked = hidesTerms ? product : checked(product, item, [id]);
   return item === 'warranty'
     ? { ...marked, warranties: change(marked.warranties), editedAt: now }
     : withEntries(marked, 'deadline', change(marked.deadlines ?? []), now);

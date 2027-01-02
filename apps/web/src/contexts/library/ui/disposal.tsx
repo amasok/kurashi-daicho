@@ -47,6 +47,8 @@ interface Props {
   readonly today: CalendarDate;
   readonly disabled: boolean;
   readonly onDone: () => void;
+  /** 手放す前に知らせること */
+  readonly notice?: ReactNode;
 }
 
 /** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする。契約は「解約した」とし、日付とメモだけを聞く。満期の来た債券は「返ってきた」とする */
@@ -98,6 +100,7 @@ function DisposePanel({
   today,
   disabled,
   onDone,
+  notice,
   onClose,
 }: Props & { onClose: () => void }) {
   const { product } = entry;
@@ -170,6 +173,7 @@ function DisposePanel({
       answer="手放したものに移す"
       intro="ふだんの一覧と期限から外します。いつでも戻せます。"
     >
+      {notice}
       <Radios
         {...field('how')}
         legend="どうしましたか"

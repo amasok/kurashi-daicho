@@ -20,6 +20,8 @@ import {
   type StockSplitProblem,
   writtenDueSplits,
   addTrade,
+  changeTargets,
+  isLinkedTo,
   type AssetProblem,
   type AssetProfile,
   type Benefit,
@@ -118,6 +120,7 @@ import {
   nameWarranty,
   warrantyOf,
   type WarrantyNames,
+  type WarrantyTerms,
   withNotice,
   withWarrantyIds,
   withProfile,
@@ -371,10 +374,16 @@ export function createEntries({
         withNotice(product, { item, id: seen.id }, notice, now()),
       ),
 
-    /** 保証に、名前・メーカー・型番だけを付ける。期限は変えない */
+    /**
+     * 保証の、名前・メーカー・型番と、対象になるもの・連絡先だけを変える。期限は変えない。
+     * 対象になるものと連絡先は、渡さなければ変えず、undefined を渡すとなくす
+     */
     nameWarranties: (
       productId: string,
-      named: readonly { readonly seen: { readonly id: string }; readonly names: WarrantyNames }[],
+      named: readonly {
+        readonly seen: { readonly id: string };
+        readonly names: WarrantyNames & WarrantyTerms;
+      }[],
     ): Result =>
       amend(productId, (product) =>
         named.every(({ seen }) => isSeen(product, 'warranty', seen))
@@ -463,6 +472,14 @@ export function createEntries({
       change(productId, 'history', seen, (product) =>
         replaceHistory(product, withinKind(product, entry, seen), now()),
       ),
+
+    /** なくなった対象を外す。付いている対象を選び直すのは、編集の画面で行う */
+    removeTarget: (productId: string, targetId: string): Result =>
+      amend(productId, (product) => {
+        if (!isLinkedTo(product, targetId)) return 'changed';
+        const changed = changeTargets(product, { remove: [targetId] }, now());
+        return typeof changed === 'string' ? 'invalid' : changed;
+      }),
 
     /** 「人」に、前の画面で入れたメモを消す */
     removeNote: (productId: string, seen: string): Result =>

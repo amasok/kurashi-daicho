@@ -274,6 +274,8 @@ export type WriteProblem =
   | 'undecided'
   /** 先に、送っていない変更を送る */
   | 'unsent'
+  /** 切れると知らせていない対象が、移す先に見つからない */
+  | 'target-not-arrived'
   /** 直せないもの (ProductEntry の locked) */
   | 'locked'
   | 'too-large'

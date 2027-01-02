@@ -11,6 +11,8 @@ export const SINGLE_FIELDS = [
   'place',
   'purchasedOn',
   'price',
+  'shop',
+  'orderNumber',
   'note',
   'siteUrl',
   'disposedOn',
@@ -43,6 +45,7 @@ export const LISTS = {
   benefit: 'benefits',
   trade: 'trades',
   stockSplit: 'stockSplits',
+  target: 'targets',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
@@ -78,6 +81,8 @@ const HAS_COIN_UNIT = {
   place: false,
   purchasedOn: false,
   price: false,
+  shop: false,
+  orderNumber: false,
   note: false,
   siteUrl: false,
   disposedOn: false,
@@ -97,6 +102,7 @@ const HAS_COIN_UNIT = {
   fuel: false,
   fuelYears: false,
   fuelFolded: false,
+  targets: false,
   cancellation: false,
   disposal: false,
   schedule: false,

@@ -14,6 +14,7 @@ import { useAmountsHidden } from './amount.tsx';
 import { type ChangedRow, changedRows } from './changed-text.ts';
 import { Question } from './confirm.tsx';
 import { problemTextFor, uncheckedText, UNDO_PROBLEMS } from './messages.ts';
+import { useTargetName } from './target-name.ts';
 
 // エージェントが変えた項目を、前の内容に戻す (docs/assets.md の「前の内容に戻す」)
 
@@ -112,7 +113,7 @@ function UndoQuestion({
   onClose,
   action,
 }: Asked & Pick<Parameters<typeof Question>[0], 'disabled' | 'onClose' | 'action'>) {
-  const { rows } = changedRows(product, useAmountsHidden());
+  const { rows } = changedRows(product, useAmountsHidden(), useTargetName());
   const keys = new Set(keysOfGroups(groups));
   const back = rows.filter(({ key }) => keys.has(key));
   const reasons = [...new Set(left.map(({ problem }) => problem))];

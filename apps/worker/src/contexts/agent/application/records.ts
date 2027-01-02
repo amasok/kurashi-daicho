@@ -2,7 +2,10 @@ import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
+  canBeTargetOf,
+  type ContractTarget,
   fittedRecord,
+  isPersonTarget,
   keepsBalance,
   isKeptPriced,
   isKnownFormat,
@@ -12,6 +15,7 @@ import {
   KINDS,
   type AgentMark,
   MAX_LIVE_RECORD_BYTES,
+  MAX_TARGETS,
   type NewerProduct,
   oneLine,
   parseProduct,
@@ -28,19 +32,42 @@ import { openRecordKey, type VaultKeys } from './session.ts';
 
 // 製品とトークンの名前の暗号文を、開くか作る。平文のバイト列は、使い終わったら 0 で埋める
 
-/** 記録。ナンバーと車台番号は、`openProduct` で外してある (docs/care.md) */
+/** 記録。ナンバーと車台番号と、見せない人の対象は、`openProduct` で外してある (docs/care.md・docs/contract-targets.md) */
 export type AnyProduct = Product | NewerProduct;
 
+interface Held {
+  readonly vehicleNumbers: Product['vehicleNumbers'];
+  /** 人の対象を外したときだけ、外す前の並び */
+  readonly targets?: readonly ContractTarget[];
+}
 /**
- * 外した番号。道具に渡した記録ごとに覚えておき、書くときに戻す。道具は、番号があることも知らない。
+ * 外したもの。道具に渡した記録ごとに覚えておき、書くときに戻す。道具は、外したものがあることも知らない。
  * 記録が使い終わられると、一緒に消える
  */
-const heldNumbers = new WeakMap<object, Product['vehicleNumbers']>();
+const heldParts = new WeakMap<object, Held>();
 
-function withoutNumbers(product: Product | NewerProduct): AnyProduct {
-  const { vehicleNumbers, ...shown } = product;
-  heldNumbers.set(shown, vehicleNumbers);
+function withoutHeld(product: AnyProduct, showsPeople: boolean): AnyProduct {
+  const { vehicleNumbers, ...rest } = product;
+  const { targets, ...others } = rest;
+  const left = showsPeople ? targets : targets?.filter((target) => !isPersonTarget(target));
+  const hides = targets !== undefined && left?.length !== targets.length;
+  const shown = hides ? { ...others, ...(left?.length && { targets: left }) } : rest;
+  heldParts.set(shown, { vehicleNumbers, ...(hides && { targets }) });
   return shown;
+}
+
+/** 外した人の対象を、元の所に戻した並び */
+function withHeldTargets(
+  { targets: all }: Partial<Held>,
+  shown: readonly ContractTarget[] | undefined,
+): readonly ContractTarget[] | undefined {
+  if (!all) return shown;
+  const left = new Map(shown?.map((target) => [target.id, target]));
+  const known = new Set(all.map(({ id }) => id));
+  return [
+    ...all.flatMap((target) => (isPersonTarget(target) ? target : (left.get(target.id) ?? []))),
+    ...(shown ?? []).filter(({ id }) => !known.has(id)),
+  ];
 }
 
 /**
@@ -48,6 +75,10 @@ function withoutNumbers(product: Product | NewerProduct): AnyProduct {
  * 番号があることと、その長さが分かる。どちらも上限の 40 文字で 283 バイト
  */
 const NUMBERS_RESERVE = 300;
+/** 契約なら、人を見せていないときに、同じわけで空けておく大きさ。人の対象は 1 つ 62 バイト */
+const PEOPLE_RESERVE = 62 * MAX_TARGETS + 20;
+/** 隠した分も入れた、暗号文の上限。端末が書ける大きさ (`packages/contract` の `MAX_RECORD_BYTES`) と同じ */
+const MAX_SEALED_BYTES = 32 * 1024;
 
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
@@ -78,7 +109,7 @@ export const refusesAssets = ({
       : 'assets-hidden';
 
 /**
- * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す。株式分割は、その日が来ていれば、ここで当てる
+ * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号と、見せない人の対象は、ここで外す。株式分割は、その日が来ていれば、ここで当てる
  * @param today 株式分割を当てる日。資産を扱わない道具だけ、undefined でよい
  * @param shows いつもは見せない種類のうち、見せてよいもの
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined。資産をすべては見せないトークンでは、
@@ -131,7 +162,7 @@ async function open(
   if (readable ? isPriceSheet(readable) : isPriceSheet(jsonOf(json))) return HIDDEN;
   // 読めないものの数にも入れない
   if (isHidden(readable ? knownKind(readable) : kindIn(json))) return HIDDEN;
-  return product && withoutNumbers(today ? withDueSplits(product, today) : product);
+  return product && withoutHeld(today ? withDueSplits(product, today) : product, showsPeople);
 }
 
 /**
@@ -257,7 +288,7 @@ async function sealText(
 }
 
 /**
- * ナンバーと車台番号は、道具が入れても捨て、`openProduct` で外したものを戻す
+ * ナンバーと車台番号は、道具が入れても捨て、`openProduct` で外したものを戻す。見せていない人の対象も戻す
  * @param version 書いた後の版
  * @returns `fits` は、大きさの上限に収まるか。前より小さくなるなら、超えていても収まるとみなす。減らせなくなるため
  * @param opened 直すときは、`openProduct` が返したもの。新しく足すときは undefined
@@ -270,18 +301,26 @@ export async function sealProduct(
   opened: object | undefined,
 ): Promise<{ readonly record: string; readonly fits: boolean }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
-  if (opened ? !heldNumbers.has(opened) : place.version !== 1)
-    throw new Error('not an opened product');
-  const vehicleNumbers = opened && heldNumbers.get(opened);
-  const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
-  const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);
+  const found = opened && heldParts.get(opened);
+  if (opened ? !found : place.version !== 1) throw new Error('not an opened product');
+  const { vehicleNumbers } = found ?? {};
+  const numbers = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
+  const kind = kindOf(product);
+  const hidesPeople = canBeTargetOf(kind, { kind: 'person' }) && !session.showsPeople;
+  const room =
+    Math.max(numbers, accepts(kind, 'vehicle') ? NUMBERS_RESERVE : 0) +
+    (hidesPeople ? PEOPLE_RESERVE : 0);
   // 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)
   const shown = { ...fittedRecord(product, room), vehicleNumbers: undefined };
-  const record = await sealText(session, key, place, JSON.stringify({ ...shown, vehicleNumbers }));
+  const targets = withHeldTargets(found ?? {}, shown.targets);
+  const whole = JSON.stringify({ ...shown, targets, vehicleNumbers });
+  const record = await sealText(session, key, place, whole);
   // base64url (`=` なし) の、元のバイト数
-  const bytes = Math.floor((record.length * 3) / 4) - held + room;
+  const bytes = Math.floor((record.length * 3) / 4);
+  // 見せている中身と、決まった空きだけで決める。隠した対象の数で変わると、あることが分かる
+  const people = byteLength({ ...shown, targets }) - byteLength(shown);
   const fits =
-    bytes <= MAX_LIVE_RECORD_BYTES ||
+    (bytes - numbers - people + room <= MAX_LIVE_RECORD_BYTES && bytes <= MAX_SEALED_BYTES) ||
     (opened !== undefined && byteLength(shown) <= byteLength(opened));
   return { record, fits };
 }

@@ -1,13 +1,24 @@
-import { type Product, type ProductFile, replaceFiles } from '@torisetsu/domain/library';
+import {
+  canBeTargetOf,
+  carryTargets,
+  type ContractTarget,
+  kindOf,
+  type Product,
+  type ProductFile,
+  replaceFiles,
+  targetIdsOf,
+  targetOf,
+} from '@torisetsu/domain/library';
 import type { Bytes } from '@torisetsu/crypto';
 import { type FileShelf, toUnsent } from './files.ts';
 import { BEFORE_MOVE, heldMark, written } from './held.ts';
 import { idFrom } from './ids.ts';
 import { decide, fileIdsOf, isPending, isReadable, withoutPending } from './outbox.ts';
+import { movedToOf } from './placing.ts';
 import type { LibraryStore, MovedTo, Pending, ProductState } from './ports.ts';
 import { resealRecord, sealRecord } from './records.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
-import { editable, EMPTY, hasUnread, opened, type Shelf, type Shown } from './shelf.ts';
+import { editable, EMPTY, hasUnread, latestOf, opened, type Shelf, type Shown } from './shelf.ts';
 import type { MovedHow, WriteProblem } from './state.ts';
 
 export interface MovingPlace {
@@ -23,18 +34,92 @@ export interface SealedMove {
   readonly to: MovedTo & { readonly keyVersion: number; readonly record: Bytes };
 }
 
+/** 記録を移す間に見る保管庫 */
+export interface Route {
+  readonly from: Shelf;
+  readonly to: Shelf;
+  /** 開いている保管庫。続けて移した対象を、最後の移した先までたどる */
+  readonly shelves: readonly Shelf[];
+}
+
+/** その日時のサーバーの内容を、最後まで受け取ってある */
+const hasReceived = (shelf: Shelf, at: number): boolean => (shelf.checkedAt() ?? -Infinity) >= at;
+
 /**
- * 記録の中身を変えずに、移す先の鍵で暗号化し直す。移した先の ID は、同じ版と同じ移す先からは、いつも
+ * 対象の、移す先での記録
+ * @param since この日時より後に受け取っていなければ、元にまだある対象も、移っていないとは言わない
+ * @returns 移す先になければ null。まだ受け取っていないだけかもしれなければ `unsure`
+ */
+function arrivedTarget(
+  product: Product,
+  id: string,
+  { from, to, shelves }: Route,
+  since: number,
+): ContractTarget | 'unsure' | null {
+  const passed = new Set<Shown>();
+  let [shelf, shown, at] = [from, from.products().get(id), since];
+  // おかしなサーバーが輪にしても、止まる
+  while (shown && !passed.has(shown)) {
+    passed.add(shown);
+    const movedTo = movedToOf(shown);
+    if (!movedTo) break;
+    const next = shelves.find(({ vault }) => vault.id === movedTo.vaultId);
+    if (!next) return null;
+    at = shown.copy?.state.changedAt ?? at;
+    [shelf, shown] = [next, next.products().get(movedTo.productId)];
+  }
+  const arrived = shown && shelf === to ? latestOf(shown)?.product : undefined;
+  if (shown && arrived) {
+    return canBeTargetOf(kindOf(product), arrived) ? targetOf(shown.id, arrived) : null;
+  }
+  return hasReceived(shelf, at) ? null : 'unsure';
+}
+
+/**
+ * 契約と消耗品の対象を、同じ保管庫へ移した記録に付け替え、ほかは外す。移した先の ID はサーバーが返すので、
+ * そこに対象になれる記録があると、この端末で確かめられたときだけ付け替える
+ */
+export function withTargetsIn(product: Product, route: Route): Product {
+  if (route.from === route.to) return product;
+  return carryTargets(product, (id) => {
+    const arrived = arrivedTarget(product, id, route, -Infinity);
+    return arrived === null || arrived === 'unsure' ? undefined : arrived;
+  });
+}
+
+/** 移す先でつながらない対象の ID */
+export const cutIn = (product: Product, route: Route): readonly string[] =>
+  targetIdsOf(product).filter((id) => {
+    const arrived = arrivedTarget(product, id, route, -Infinity);
+    return arrived === null || arrived === 'unsure';
+  });
+
+/** 送っていない変更の対象に、移した先へまだ届いていないだけかもしれないものがある */
+function awaitsTargets({ contents, copy }: Shown, route: Route): boolean {
+  const since = copy?.state.changedAt ?? -Infinity;
+  return [contents.mine, contents.base].some((each) => {
+    const product = editable(each);
+    return (
+      product !== null &&
+      targetIdsOf(product).some((id) => arrivedTarget(product, id, route, since) === 'unsure')
+    );
+  });
+}
+
+/**
+ * 対象のほかは中身を変えずに、移す先の鍵で暗号化し直す。移した先の ID は、同じ版と同じ移す先からは、いつも
  * 同じものを作る。応答が届かずに送り直しても、2 度押しても、記録は 1 つになる
  * @param seen 画面に出している版
+ * @param told 外れると知らせた対象の ID。ほかも外れるなら、移さない
  * @param withPrices ID が変わると、値段の記録から引けなくなるので、見えている値段を記録に写す
  */
 export async function sealMove(
-  from: Shelf,
-  to: Shelf,
+  route: Route,
   { id, version, generation }: { id: string; version: number; generation: number },
+  told: ReadonlySet<string>,
   withPrices: (product: Product) => Product,
 ): Promise<SealedMove | WriteProblem> {
+  const { from, to } = route;
   const shown = from.products().get(id);
   if (!shown?.copy || isPending(shown)) return 'changed';
   if (hasUnread(shown)) return 'locked';
@@ -48,7 +133,8 @@ export async function sealMove(
   const productId = await idFrom(
     [from.vault.id, id, version, generation, to.vault.id].map(String).join(' '),
   );
-  const product = withPrices(held);
+  if (cutIn(held, route).some((target) => !told.has(target))) return 'target-not-arrived';
+  const product = withTargetsIn(withPrices(held), route);
   // 送信待ちを通らずに送る
   if (!isReadable(product)) return 'unreadable';
   const sealed =
@@ -108,14 +194,18 @@ export interface Destination {
 /**
  * 移されたものの、送っていない変更をどうするか。移した先も、そこを見られる人も、サーバーが付けて
  * 返すので、黙って従うのは、自分だけの保管庫へ移されたときだけにする
+ * @param shown 元の記録
  * @param to 開いていなければ null
+ * @param shelves 開いている保管庫
  * @param isMember 移した先に入っているが、鍵を開いていない
  */
 export function movedHow(
   from: Shelf,
+  shown: Shown,
   to: Destination | null,
   productId: string,
   isMember: boolean,
+  shelves: readonly Shelf[],
 ): MovedHow {
   if (!to) return isMember ? 'open' : 'lost';
   // 同じ保管庫の中では移せない。印を輪にされても、付け替えを繰り返さない
@@ -124,6 +214,8 @@ export function movedHow(
   // 移した先にも送信待ちがあれば、それが終わってから重ねる
   const isReady = target?.copy && !hasUnread(target) && !isPending(target);
   if (to.paused || !isReady || (from.kept() && !to.shelf.kept())) return 'wait';
+  // いま付け替えると、届いていないだけの対象が外れて、送信待ちと一緒に消える
+  if (awaitsTargets(shown, { from, to: to.shelf, shelves })) return 'wait';
   return to.isPersonal ? 'follow' : 'confirm';
 }
 
@@ -139,6 +231,7 @@ export async function carryOver(
   seen: string,
   from: MovingPlace,
   to: MovingPlace,
+  shelves: readonly Shelf[],
   transfer: (
     from: { readonly productId: string; readonly revision: string },
     productId: string,
@@ -176,10 +269,13 @@ export async function carryOver(
       return giveUp('not-kept');
     }
   }
-  const product = replaceFiles(mine, replaced);
+  // 移した先で付いている対象を、前の保管庫の ID で上書きしないように、元も同じに付け替える
+  const route = { from: from.shelf, to: to.shelf, shelves };
+  const product = withTargetsIn(replaceFiles(mine, replaced), route);
   // 読めない形に付け替えると、元も消えて、変更を開けなくなる
   if (!isReadable(product)) return giveUp('unreadable');
-  const before = pending.review ? null : editable(shown.contents.base);
+  const base = pending.review ? null : editable(shown.contents.base);
+  const before = base && withTargetsIn(base, route);
   const { vault } = to.shelf;
   const { generation } = target.copy;
   const next: Pending = {

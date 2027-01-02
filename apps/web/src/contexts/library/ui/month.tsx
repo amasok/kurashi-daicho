@@ -1,6 +1,6 @@
 import { type CalendarDate, isInUsd, oneLine, toYen } from '@torisetsu/domain/library';
 import { latestRate } from '@torisetsu/domain/rates';
-import { type ReactNode, useMemo } from 'react';
+import { createContext, type ReactNode, use, useMemo } from 'react';
 import { listPaid, type UnpaidReason } from '../application/dividend-year.ts';
 import { hasAssets } from '../application/lists.ts';
 import {
@@ -19,11 +19,12 @@ import {
   yenOf,
 } from '../application/month.ts';
 import type { ProductEntry } from '../application/state.ts';
+import { namedWithTarget } from '../application/target-names.ts';
 import { AboutYen, Amount } from './amount.tsx';
 import { ActiveConditions, type AssetSearch } from './asset-filter.tsx';
 import { useDividendRows } from './dividend-screens.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, dateText, monthText, vaultName } from './messages.ts';
+import { dateText, monthText, vaultName } from './messages.ts';
 import { MONEY_PATH, monthPath, type Navigation, productPath } from './navigation.ts';
 import { BackBar, Heading } from './parts.tsx';
 import { CARD_NOTE, priceShown } from './payment-currency.tsx';
@@ -96,7 +97,7 @@ export function MonthScreen({
     ...(changes.length > 0 ? [] : ['値段が変わった契約']),
   ];
   return (
-    <>
+    <AllEntries value={state.entries}>
       <BackBar
         title={
           <Heading>
@@ -188,7 +189,7 @@ export function MonthScreen({
           <p className="aside">受け取っています。</p>
         )}
       </main>
-    </>
+    </AllEntries>
   );
 }
 
@@ -221,6 +222,9 @@ function MonthSwitch({
   );
 }
 
+/** 契約の名前に添える対象を引く、すべての記録 */
+const AllEntries = createContext<readonly ProductEntry[]>([]);
+
 /** 押すと、その記録を開く行 */
 const Row = ({
   entry,
@@ -237,7 +241,7 @@ const Row = ({
   <li>
     <Link to={productPath(entry.id)}>
       <div>
-        <strong>{calledName(entry.product)}</strong>
+        <strong>{namedWithTarget(entry, use(AllEntries))}</strong>
         {lines.map((line, index) => (
           <span key={index}>{line}</span>
         ))}

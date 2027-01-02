@@ -7,6 +7,7 @@ import {
   type CareTask,
   deadlinesOf,
   deletedDocuments,
+  fold,
   hasPrice,
   inYen,
   isInUsd,
@@ -34,6 +35,7 @@ import { hasCare } from './care-input.ts';
 import { hasFuel } from './fuel-input.ts';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
 import { isSupply } from './supply-input.ts';
+import { liveTargets } from './target-names.ts';
 
 /** 期限の画面に出す期限。自動で続くものは、次の日にしてある */
 export type ShownDeadline = ReturnType<typeof shownDeadlines>[number];
@@ -407,14 +409,23 @@ export function sortVaults(
 
 const keysOf = new WeakMap<Product | ProductEntry['product'], string[]>();
 
-/** 記録に入れた言葉の一部で探す (`searchKeys`)。索引は、メモリにだけ置く */
+/**
+ * 記録に入れた言葉の一部で探す (`searchKeys`)。索引は、メモリにだけ置く。契約と消耗品は、対象の名前と呼び名でも探す
+ * @param items 消していない、すべての記録。対象も、この中から引く
+ */
 export function search(items: readonly ListItem[], query: string): ListItem[] {
-  return items.filter(({ entry: { product } }) => {
+  const entries = items.map(({ entry }) => entry);
+  return items.filter(({ entry }) => {
+    const { product } = entry;
     let keys = keysOf.get(product);
     if (!keys) {
       keys = searchKeys(product);
       keysOf.set(product, keys);
     }
-    return matchesSearch(keys, query);
+    const linked = liveTargets(entry, entries).flatMap((target) => [
+      fold(target.product.name),
+      fold(target.product.nickname ?? ''),
+    ]);
+    return matchesSearch(linked.length > 0 ? [...keys, ...linked] : keys, query);
   });
 }

@@ -64,7 +64,12 @@ const NOTES = {
 
 type AnyProduct = Product | NewerProduct;
 
-export function changedRows(product: AnyProduct, hidesAmounts: boolean): ChangedRows {
+/** @param targetName 対象の名前。分からなければ undefined */
+export function changedRows(
+  product: AnyProduct,
+  hidesAmounts: boolean,
+  targetName?: (id: string) => string | undefined,
+): ChangedRows {
   const { changes, isNew } = changesToCheck(product);
   const past = pastOf(product, changes);
   const known = changes.filter(({ status }) => status !== 'unknown' && status !== 'unreadable');
@@ -81,7 +86,7 @@ export function changedRows(product: AnyProduct, hidesAmounts: boolean): Changed
   return {
     rows: known
       .filter(({ key }) => !isTold(key))
-      .map((change) => rowOf(product, past, change, hidesAmounts)),
+      .map((change) => rowOf(product, past, change, hidesAmounts, targetName)),
     unknown: keysOf('unknown'),
     unreadable: keysOf('unreadable'),
     isNew,
@@ -106,6 +111,7 @@ function rowOf(
   past: AnyProduct,
   change: ItemChange,
   hidesAmounts: boolean,
+  targetName: ((id: string) => string | undefined) | undefined,
 ): ChangedRow {
   const { key, status } = change;
   const isGone = change.now === undefined;
@@ -113,7 +119,7 @@ function rowOf(
     if (side === 'mine' ? change.before === undefined : isGone) return [];
     const [own, other] =
       side === 'mine' ? [withAsset(past, change.asset), product] : [product, past];
-    const text = textOf(change, side, own, other, hides);
+    const text = textOf(change, side, own, other, hides, targetName);
     return (hides ? masked(key, text) : text).split('\n').map(toLine).filter(Boolean);
   };
   const [before, now] = [linesIn('mine', hidesAmounts), linesIn('theirs', hidesAmounts)];
@@ -192,6 +198,7 @@ function textOf(
   own: AnyProduct,
   other: AnyProduct,
   hides: boolean,
+  targetName: ((id: string) => string | undefined) | undefined,
 ): string {
   const value = side === 'mine' ? before : now;
   const isUsd = isDollar(own.asset);
@@ -217,7 +224,7 @@ function textOf(
   }
   // 名前と値の型は、`changesToCheck` が確かめてある
   const conflict = { key, item: listOfKey(key) ?? key, mine: before, theirs: now } as Conflict;
-  return sideText(conflict, side, own, other, hides);
+  return sideText(conflict, side, own, other, hides, targetName);
 }
 
 /** 額のほかに、金額を隠すときに出さない割合と比率。人が書いた文だけの項目は変えない */

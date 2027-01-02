@@ -19,6 +19,7 @@ const READERS: Readonly<Record<string, (product: Product) => unknown>> = {
   deadlines: (p) => [library.shownDeadlines(p, today), library.nearestDeadline(p, today)],
   notices: (p) => library.deadlinesOf(p).map((deadline) => library.noticeDaysOf(p, deadline)),
   reminders: (p) => [reminderDays([p], now), namesDueToday(p, now)],
+  targets: (p) => [library.targetIdsOf(p), library.linkingKindsOf(p), library.isLinkedTo(p, 'x')],
   payments: (p) => [
     library.payingOf(p, today),
     library.totalsOf([p], today),

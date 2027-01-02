@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { seenCare } from '../application/care-input.ts';
 import type { SoonRow } from '../application/lists.ts';
 import { vaultOf } from '../application/state.ts';
+import { namedWithTarget } from '../application/target-names.ts';
 import { DonePanel } from './care-form.tsx';
 import { BoughtButton, DoneButton } from './quick-buttons.tsx';
 import { Done, usePanel } from './sections.tsx';
@@ -173,7 +174,7 @@ function Row({
             >
               <ProductImage product={product} width={46} />
               <span className="item-text">
-                <strong>{calledName(product)}</strong>
+                <strong>{namedWithTarget(entry, state.entries)}</strong>
                 <span>
                   {task && `${oneLine(task.name)}\u3000`}
                   <span className="whole">{daysLeftText(daysLeft)}</span>

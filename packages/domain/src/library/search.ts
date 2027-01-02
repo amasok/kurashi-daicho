@@ -16,6 +16,8 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     maker,
     model,
     place,
+    shop: boughtAt,
+    orderNumber,
     note,
     siteUrl,
     deadlines = [],
@@ -33,10 +35,11 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     (product.lots ?? []).flatMap((lot) => [lot.holder, lot.account, lot.shop, lot.split?.shop]),
   );
   return [
-    ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
+    ...[name, nickname, maker, model, place, boughtAt, orderNumber, note],
+    siteUrl?.slice('https://'.length),
     KINDS[kindOf(product)].name,
     ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
-    ...warranties.flatMap((warranty) => [warranty.name, warranty.maker, warranty.model]),
+    ...warranties.flatMap((each) => [each.name, each.maker, each.model, each.covers, each.contact]),
     disposalOf(product)?.to,
     disposalOf(product)?.note,
     ...bought,

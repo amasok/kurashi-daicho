@@ -5,6 +5,7 @@ import {
   documentsInUse,
   linkHost,
   linksOf,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   noticeDaysOf,
   oneLine,
@@ -18,7 +19,8 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import type { Library } from '../application/library.ts';
-import { toWarrantyNames } from '../application/product-input.ts';
+import { isUncheckedWarranty } from '../application/contact.ts';
+import { toWarrantyNames, toWarrantyTerms } from '../application/product-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { DocumentRows } from './documents.tsx';
 import type { DatedDeadline } from './entry-sections.tsx';
@@ -40,10 +42,11 @@ import { NoticePanel } from './notice.tsx';
 import { Stamp } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { WarrantyChoice } from './warranty-choice.tsx';
+import { ContactText, WARRANTY_TERMS } from './warranty-terms.tsx';
 
 type Props = SectionProps & Pick<ScreenProps, 'state' | 'online'>;
 
-/** 保証ごとの、名前・期限・書類。名前も書類もない保証が 1 つだけなら出さない */
+/** 保証ごとの、名前・期限・対象になるもの・連絡先・書類。どれもない保証が 1 つだけなら出さない */
 export function Warranties(props: Props) {
   const { library, entry, disabled, today } = props;
   const { product } = entry;
@@ -137,7 +140,7 @@ function WarrantyCard({
   const [card, panel, setPanel] = usePanel<'name' | 'notice'>();
   const title = warrantyTitle(warranty);
   const isLabelled = warrantyLabel(warranty) !== undefined;
-  const { name, maker, model } = warranty;
+  const { name, maker, model, covers, contact } = warranty;
   const expiresOn = warrantyExpiry(warranty, entry.product.purchasedOn);
   /** まだ終わっていない期限。手放したものは、知らせない */
   const deadline = isDisposed(entry)
@@ -176,6 +179,27 @@ function WarrantyCard({
           <Stamp state={warrantyState(expiresOn, today)} size="small" />
         )}
       </div>
+      {(covers !== undefined || contact !== undefined) && (
+        <dl className="figures figures-written">
+          {covers !== undefined && (
+            <div>
+              <dt>{WARRANTY_TERMS.covers.label}</dt>
+              <dd className="written">{oneLine(covers)}</dd>
+            </div>
+          )}
+          {contact !== undefined && (
+            <div>
+              <dt>{WARRANTY_TERMS.contact.label}</dt>
+              <dd>
+                <ContactText
+                  text={contact}
+                  unchecked={isUncheckedWarranty(entry.product, warranty.id)}
+                />
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
       {documents.length + links.length > 0 && (
         <ul className="rows">
           <DocumentRows {...{ state, online, Link, entry, disabled, documents, links }} />
@@ -209,12 +233,12 @@ function WarrantyCard({
             type="button"
             data-panel="name"
             className="button button-small"
-            aria-label={`${title}の名前を${isLabelled ? '直す' : '付ける'}`}
+            aria-label={`${title}の名前や連絡先を直す`}
             onClick={() => {
               setPanel('name');
             }}
           >
-            名前を{isLabelled ? '直す' : '付ける'}
+            名前や連絡先を直す
           </button>
         </div>
       )}
@@ -244,7 +268,7 @@ interface PanelProps {
   onClose: () => void;
 }
 
-/** 1 つの保証の、名前・メーカー・型番だけを変える。期限は入れ直さない */
+/** 1 つの保証の、名前・メーカー・型番と、対象になるもの・連絡先だけを変える。期限は入れ直さない */
 function NamePanel({
   library,
   entry: { id, product },
@@ -257,6 +281,8 @@ function NamePanel({
     name: warranty.name ?? '',
     maker: warranty.maker ?? '',
     model: warranty.model ?? '',
+    covers: warranty.covers ?? '',
+    contact: warranty.contact ?? '',
   }));
   const form = useEntryForm({
     mistakes: {},
@@ -265,7 +291,7 @@ function NamePanel({
     problemText: problemTextFor(product),
     save: async () => {
       const problem = await library.entries.nameWarranties(id, [
-        { seen: warranty, names: toWarrantyNames(names) },
+        { seen: warranty, names: { ...toWarrantyNames(names), ...toWarrantyTerms(names) } },
       ]);
       if (!problem) onClose();
       return problem;
@@ -273,26 +299,35 @@ function NamePanel({
   });
   return (
     <EntryPanel
-      label={`${title}の名前`}
+      label={`${title}の名前や連絡先`}
       form={form}
       disabled={disabled}
       answer="保存する"
-      intro="どの機材の保証かが分かる名前を付けます。期限は変わりません。"
+      intro="どの機材の保証かが分かる名前と、困ったときの連絡先を残せます。期限は変わりません。"
       onClose={onClose}
     >
       {(
         [
-          ['name', '保証の名前', '例：パネル'],
-          ['maker', 'メーカー', undefined],
-          ['model', '型番', undefined],
+          ['name', '保証の名前', '例：パネル', MAX_WARRANTY_TEXT_LENGTH],
+          ['maker', 'メーカー', undefined, MAX_WARRANTY_TEXT_LENGTH],
+          ['model', '型番', undefined, MAX_WARRANTY_TEXT_LENGTH],
+          ...(['covers', 'contact'] as const).map(
+            (name) =>
+              [
+                name,
+                WARRANTY_TERMS[name].label,
+                WARRANTY_TERMS[name].placeholder,
+                MAX_WARRANTY_TERMS_LENGTH,
+              ] as const,
+          ),
         ] as const
-      ).map(([field, label, placeholder]) => (
+      ).map(([field, label, placeholder, maxLength]) => (
         <TextField
           key={field}
           {...form.field(field)}
           label={label}
           placeholder={placeholder}
-          maxLength={MAX_WARRANTY_TEXT_LENGTH}
+          maxLength={maxLength}
           value={names[field]}
           onChange={(text) => {
             setNames((before) => ({ ...before, [field]: text }));

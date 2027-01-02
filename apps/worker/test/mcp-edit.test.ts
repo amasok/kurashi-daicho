@@ -132,7 +132,11 @@ describe('直す', () => {
         },
       },
     });
-    expect(await editor.read('get_product', { id })).toEqual(product);
+    // 契約を探すのは get_product だけ (docs/contract-targets.md)
+    expect(await editor.read('get_product', { id })).toEqual({
+      ...product,
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
+    });
     expect(await library.find(id)).toMatchObject({ version: 2, deletedAt: null });
     await expectExactUsage();
   });

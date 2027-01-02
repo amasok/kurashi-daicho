@@ -18,10 +18,13 @@ import {
 import { isOver } from '../application/reminders.ts';
 import type { ListOrder } from '../application/ports.ts';
 import {
+  canMove,
   isDisposed,
   isUnchecked,
+  type LibraryState,
   needsCheck,
   type ProductEntry,
+  vaultOf,
   writableVaults,
 } from '../application/state.ts';
 import { Filter } from './filters.tsx';
@@ -36,12 +39,20 @@ import {
   productTitle,
   scheduleText,
 } from './messages.ts';
-import { isMovable, MoveChosen } from './move.tsx';
+import { LateScreen } from './late-screen.tsx';
+import { LATE_MOVE } from './late-screens.ts';
 import { type Navigation, productPath } from './navigation.ts';
 import { Icon } from './pictures.tsx';
 import { useNow, useReminders } from './reminders.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting-mark.tsx';
+
+/** 一覧で選べるもの。消したものは、戻してから移す */
+const isMovable = (state: Pick<LibraryState, 'vaults'>, entry: ProductEntry): boolean => {
+  const vault = vaultOf(state, entry);
+  // リマインダーは、知らせる相手が変わるので移せない
+  return vault !== undefined && !isTodo(entry) && canMove(entry, vault);
+};
 
 /** 一覧。種類と保管庫で絞れる。手放したものと解約済みの契約は、下に分けてまとめる */
 export function ListPane({
@@ -136,26 +147,42 @@ export function ListPane({
       )}
       {picked && (
         <div className="picking">
-          <MoveChosen
-            library={library}
-            state={state}
-            // 絞って見えなくなったものは、移さない
-            entries={[...items, ...disposed].flatMap(({ entry }) =>
-              picked.ids.has(entry.id) ? [entry] : [],
-            )}
-            chosen={picked.to}
-            onChoose={(to) => {
-              onPicked({ ...picked, to });
+          <LateScreen
+            late={LATE_MOVE}
+            props={{
+              library,
+              state,
+              // 絞って見えなくなったものは、移さない
+              entries: [...items, ...disposed].flatMap(({ entry }) =>
+                picked.ids.has(entry.id) ? [entry] : [],
+              ),
+              chosen: picked.to,
+              onChoose: (to) => {
+                onPicked({ ...picked, to });
+              },
+              disabled: !pane.writable,
+              onMoved: (text, left) => {
+                onNotice(text);
+                onPicked(left.length > 0 ? { ...picked, ids: new Set(left) } : null);
+              },
+              onClose: () => {
+                isReturning.current = true;
+                onPicked(null);
+              },
             }}
-            disabled={!pane.writable}
-            onMoved={(text, left) => {
-              onNotice(text);
-              onPicked(left.length > 0 ? { ...picked, ids: new Set(left) } : null);
-            }}
-            onClose={() => {
-              isReturning.current = true;
-              onPicked(null);
-            }}
+            head={
+              <button
+                type="button"
+                className="button button-text"
+                onClick={() => {
+                  isReturning.current = true;
+                  onPicked(null);
+                }}
+              >
+                やめる
+              </button>
+            }
+            isPane
           />
         </div>
       )}

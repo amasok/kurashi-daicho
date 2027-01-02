@@ -40,6 +40,19 @@ export {
   parseCalendarDate,
 } from './calendar-date.ts';
 export {
+  canBeTargetOf,
+  carryTargets,
+  changeTargets,
+  isLinkedTo,
+  isPersonTarget,
+  type LinkingKind,
+  linkingKindsOf,
+  nameWithTarget,
+  TARGET_KINDS,
+  targetIdsOf,
+  targetOf,
+} from './contract-target.ts';
+export {
   actionOf,
   DEADLINE_ACTIONS,
   type DeadlineAction,
@@ -52,6 +65,7 @@ export {
   nearestDeadline,
   nextDueOn,
   NOTICE_CHOICES,
+  usableNotice,
   NOTICE_WHEN_CHOSEN,
   noticeDaysOf,
   shownDeadlines,
@@ -608,6 +622,7 @@ export {
   type Cancellation,
   type CareRecord,
   type CareTask,
+  type ContractTarget,
   type Deadline,
   DELETED_LIFETIME,
   type Benefit,
@@ -634,6 +649,7 @@ export {
   MAX_CARE_RECORDS,
   MAX_CARE_TASKS,
   MAX_DEADLINES,
+  MAX_TARGETS,
   MAX_BENEFIT_NOTE_LENGTH,
   MAX_BENEFIT_STEPS,
   MAX_BENEFITS,
@@ -654,6 +670,7 @@ export {
   MAX_TRADES,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
+  MAX_ORDER_NUMBER_LENGTH,
   MAX_PAYMENTS,
   MAX_PAYOUT_RATIO,
   MAX_PERIOD_MONTHS,
@@ -672,6 +689,7 @@ export {
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTIES,
   MAX_WARRANTY_MONTHS,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   MIN_FILLS,
   MIN_QUANTITY,
@@ -702,7 +720,7 @@ export {
   type Warranty,
   type WarrantyType,
 } from './product.ts';
-export { matchesSearch, searchKeys } from './search.ts';
+export { fold, matchesSearch, searchKeys } from './search.ts';
 export { unitKey } from './quantity.ts';
 export { isSameName, nameKey, similarTo } from './similar.ts';
 export {
@@ -717,5 +735,10 @@ export {
   type WarrantyState,
   warrantyState,
 } from './warranty.ts';
-export { nameWarranty, type WarrantyNames, withWarrantyIds } from './warranty-names.ts';
+export {
+  nameWarranty,
+  type WarrantyNames,
+  type WarrantyTerms,
+  withWarrantyIds,
+} from './warranty-names.ts';
 export { isRoutinePaid, paidDividendId } from './paid-dividend.ts';

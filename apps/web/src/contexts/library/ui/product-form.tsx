@@ -1,6 +1,7 @@
 import {
   accepts,
   type CalendarDate,
+  canBeTargetOf,
   canChangeType,
   isBond,
   isMmf,
@@ -8,9 +9,13 @@ import {
   isDollar,
   type Kind,
   KINDS,
+  type LinkingKind,
   MAX_NOTE_LENGTH,
+  MAX_ORDER_NUMBER_LENGTH,
+  MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_WARRANTIES,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   parseCalendarDate,
   type Product,
@@ -35,11 +40,11 @@ import {
   FIRST_DEADLINES,
   type FirstEntries,
   firstMistake,
+  isDescribed,
   newInput,
   type ProductInput,
   toInput,
   toWarranty,
-  toWarrantyNames,
   type WarrantyInput,
 } from '../application/product-input.ts';
 import {
@@ -52,6 +57,7 @@ import {
 import {
   defaultVault,
   isDeleted,
+  isDisposed,
   type Overlap,
   placesIn,
   type ProductEntry,
@@ -59,6 +65,7 @@ import {
   writableVaults,
   type WriteProblem,
 } from '../application/state.ts';
+import { toTarget } from '../application/targets.ts';
 import { ASSET_MISTAKES, AssetFieldset, LotFieldset, lotMistakes } from './asset-fields.tsx';
 import {
   AmountField,
@@ -106,6 +113,8 @@ import type { BalanceFields } from '../application/balance-input.ts';
 import { MmfFieldset } from './mmf-form.tsx';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
+import { TargetField } from './target-field.tsx';
+import { WARRANTY_TERMS } from './warranty-terms.tsx';
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
@@ -217,6 +226,41 @@ export function ProductForm({
   );
 }
 
+/** 開いている記録を対象にして、契約か消耗品を登録する */
+export function NewLinkedForm({
+  target,
+  ...props
+}: ScreenProps & {
+  target: ProductEntry | null;
+  kind: LinkingKind;
+  today: CalendarDate;
+  onAdded?: ((kind: Kind, id: string) => void) | undefined;
+}) {
+  const { state, navigation, kind } = props;
+  // 入れている間に、対象がほかで手放されたり消されたりしても、入力は残す
+  const [chosen, setChosen] = useState<ProductEntry | null>(null);
+  const isUsable =
+    target !== null &&
+    !isDeleted(target) &&
+    !isDisposed(target) &&
+    canBeTargetOf(kind, target.product);
+  if (!chosen && isUsable) setChosen(target);
+  const back = () => {
+    navigation.goBack(target ? productPath(target.id) : '/');
+  };
+  if (!chosen) {
+    return (
+      <Missing
+        state={state}
+        entry={target && isDeleted(target) ? target : null}
+        navigation={navigation}
+        onBack={back}
+      />
+    );
+  }
+  return <Form {...props} id={undefined} target={chosen} onBack={back} />;
+}
+
 function Form({
   library,
   state,
@@ -224,6 +268,7 @@ function Form({
   writable,
   id,
   kind: newKind = 'product',
+  target,
   today,
   onBack,
   onAdded,
@@ -232,6 +277,8 @@ function Form({
   id: string | undefined;
   /** 新しく登録する種類 */
   kind?: Kind;
+  /** 新しく登録するものの、はじめから付けておく対象 */
+  target?: ProductEntry;
   today: CalendarDate;
   onBack: () => void;
   /** 新しく登録した */
@@ -245,6 +292,7 @@ function Form({
       ? {
           ...newInput(newKind, today),
           ...(newKind === 'todo' && { schedule: firstSchedule(accountId, Date.now()) }),
+          ...(target && { targets: [toTarget(target)] }),
         }
       : toInput(editor.start),
   );
@@ -263,9 +311,13 @@ function Form({
    * 見せたものと違う保管庫に入れないため
    */
   const vaults = writableVaults(state.vaults);
-  const [vault, setVault] = useState(() => defaultVault(vaults, state.lastVault));
+  const firstVault = () =>
+    target
+      ? (vaults.find((each) => each.id === target.vaultId) ?? null)
+      : defaultVault(vaults, state.lastVault);
+  const [vault, setVault] = useState(firstVault);
   if (vault === null) {
-    const first = defaultVault(vaults, state.lastVault);
+    const first = firstVault();
     if (first) setVault(first);
   }
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
@@ -307,7 +359,9 @@ function Form({
    */
   const [framesFirst, setFramesFirst] = useState(() => {
     const [first, ...others] = input.warranties;
-    return first !== undefined && (isNamed(first) || (others.length > 0 && first.term !== 'none'));
+    return (
+      first !== undefined && (isDescribed(first) || (others.length > 0 && first.term !== 'none'))
+    );
   });
   const [firstWarranty, ...otherWarranties] = input.warranties;
   const plainWarranty = framesFirst ? undefined : firstWarranty;
@@ -479,6 +533,8 @@ function Form({
               chosen={vault}
               onChoose={(chosen) => {
                 setVault(chosen);
+                // 対象は、同じ保管庫のものだけ
+                if (chosen.id !== vault?.id) set({ targets: [] });
                 // 前の保管庫の人を、相手に残さない
                 const { schedule } = input;
                 if (isTodo && schedule.to !== 'all' && chosen.id !== vault?.id) {
@@ -491,6 +547,17 @@ function Form({
                     first: { ...first, lot: { ...first.lot, holder: '' } },
                   });
                 }
+              }}
+            />
+          )}
+          {(kind === 'contract' || kind === 'supply') && home && (
+            <TargetField
+              key={home.id}
+              {...{ state, kind }}
+              vaultId={home.id}
+              value={input.targets}
+              onChange={(targets) => {
+                set({ targets });
               }}
             />
           )}
@@ -714,7 +781,7 @@ function Form({
                   nameWarranty(plainWarranty.id);
                 }}
               >
-                保証に名前を付ける
+                保証の名前や連絡先を入れる
               </button>
             )}
             {takes('warranties') &&
@@ -831,6 +898,29 @@ function Form({
                 value={input.price}
                 onChange={(price) => {
                   set({ price });
+                }}
+              />
+            )}
+            {takes('shop') && (
+              <TextField
+                {...field('shop')}
+                label={ITEM_NAMES.shop}
+                maxLength={MAX_SHOP_LENGTH}
+                value={input.shop}
+                onChange={(shop) => {
+                  set({ shop });
+                }}
+              />
+            )}
+            {takes('orderNumber') && (
+              <TextField
+                {...field('orderNumber')}
+                label={ITEM_NAMES.orderNumber}
+                hint="ログインの番号やカードの番号は入れないでください。"
+                maxLength={MAX_ORDER_NUMBER_LENGTH}
+                value={input.orderNumber}
+                onChange={(orderNumber) => {
+                  set({ orderNumber });
                 }}
               />
             )}
@@ -1036,9 +1126,6 @@ function CancellationFields({
   );
 }
 
-const isNamed = (warranty: WarrantyInput): boolean =>
-  Object.keys(toWarrantyNames(warranty)).length > 0;
-
 /** 名前のある保証か、2 つ目からの保証。メーカーと型番は、入れる人だけが開く */
 function WarrantyFieldset({
   legend,
@@ -1102,6 +1189,18 @@ function WarrantyFieldset({
             : '長さを選ぶと、保存されます。'}
       </p>
       <WarrantyDates {...{ warranty, purchasedOn, field, onChange }} />
+      {(['covers', 'contact'] as const).map((name) => (
+        <TextField
+          key={name}
+          {...field(`${name} ${id}`)}
+          {...WARRANTY_TERMS[name]}
+          maxLength={MAX_WARRANTY_TERMS_LENGTH}
+          value={warranty[name]}
+          onChange={(text) => {
+            onChange({ ...warranty, [name]: text });
+          }}
+        />
+      ))}
       <details
         className="more-fields"
         open={saved?.maker !== undefined || saved?.model !== undefined}

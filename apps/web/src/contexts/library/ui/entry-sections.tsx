@@ -31,6 +31,7 @@ import { NoticePanel } from './notice.tsx';
 import { PaymentRateNote, PriceInYen } from './payment-currency.tsx';
 import { PricePanel } from './payment-form.tsx';
 import { Icon } from './pictures.tsx';
+import { ContactText } from './warranty-terms.tsx';
 import { RenewPanel } from './renew.tsx';
 import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './sections.tsx';
 
@@ -393,9 +394,12 @@ export function Renewals({ entry, navigation, disabled }: SectionProps) {
 /** 解約のしかた。契約でなくても、入っていれば見せる */
 export function CancellationNote({
   cancellation,
+  unchecked,
   viewOnly,
 }: {
   cancellation: Cancellation | undefined;
+  /** エージェントが入れて、まだ人が確かめていない */
+  unchecked: boolean;
   viewOnly: boolean;
 }) {
   const { web, url, phone, fee, note } = cancellation ?? {};
@@ -434,7 +438,9 @@ export function CancellationNote({
               text !== undefined && (
                 <div key={name}>
                   <dt>{name}</dt>
-                  <dd className="written">{text}</dd>
+                  <dd className="written">
+                    {name === '電話' ? <ContactText {...{ text, unchecked }} /> : text}
+                  </dd>
                 </div>
               ),
           )}

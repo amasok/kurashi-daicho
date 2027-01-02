@@ -306,6 +306,7 @@ describe('get_product', () => {
         }),
       ),
     });
+    const noticeDays = [90, 30, 7];
     const { text } = await agent.result('get_product', { id });
     expect(await agent.read<unknown>('get_product', { id })).toEqual({
       id,
@@ -317,13 +318,17 @@ describe('get_product', () => {
       price: 12_345,
       note: '1 行目\n2 行目',
       warranties: [
-        { id: maker.id, type: 'maker', months: 12, expiresOn: '2027-01-30' },
-        { id: extended.id, type: 'extended', endsOn: '2030-12-31', expiresOn: '2030-12-31' },
+        { id: maker.id, type: 'maker', months: 12, expiresOn: '2027-01-30', noticeDays },
+        {
+          ...{ id: extended.id, type: 'extended', endsOn: '2030-12-31' },
+          ...{ expiresOn: '2030-12-31', noticeDays },
+        },
       ],
       documents: [{ type: 'manual', name: '架空の説明書', pages: 13 }],
       links: [
         { id: link.id, type: 'receipt', name: 'レシート', url: 'https://drive.example.com/1' },
       ],
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
     });
     for (const hidden of [
       manual.id,
@@ -413,6 +418,7 @@ describe('引数の間違い', () => {
           buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
           careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
           waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
+          targetId: expect.objectContaining({ type: 'string' }) as unknown,
           cursor: expect.objectContaining({ type: 'string' }) as unknown,
         },
       }),

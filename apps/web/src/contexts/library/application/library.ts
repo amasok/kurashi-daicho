@@ -5,6 +5,7 @@ import {
   writtenDueSplits,
   accepts,
   type CalendarDate,
+  carryTargets,
   DELETED_LIFETIME,
   type Disposal,
   documentsInUse,
@@ -55,6 +56,7 @@ import {
   sealMove,
   settleMove,
 } from './moving.ts';
+import { cutTargets } from './target-names.ts';
 import { dropLeftover, keepUnsentOnly, leftoversOf, moveOut } from './leaving.ts';
 import { manualKind } from './manuals.ts';
 import { type CheckedPdf, checkPdf } from './pdf.ts';
@@ -172,6 +174,7 @@ const MOVE_SKIPS: readonly WriteProblem[] = [
   'unsent',
   'locked',
   'unreadable',
+  'target-not-arrived',
 ];
 /** ファイルを送るときと取りに行くときに、どの保管庫でも同じになる上限 */
 const FILE_LIMITS: readonly LibraryErrorCode[] = [
@@ -395,11 +398,15 @@ export function createLibrary(ports: LibraryPorts) {
   function movedFrom(
     mine: Opened,
     from: Shelf,
+    shown: Shown,
     { vaultId, productId }: MovedTo,
   ): { readonly how: MovedHow; readonly vault: VaultChoice | null } {
     const to = mine.shelves.find(({ vault }) => vault.id === vaultId) ?? null;
     return {
-      how: movedHow(from, to && destinationOf(mine, to), productId, access.has(vaultId)),
+      how: movedHow(
+        ...([from, shown, to && destinationOf(mine, to), productId] as const),
+        ...([access.has(vaultId), mine.shelves] as const),
+      ),
       vault: to && choiceOf(mine, to),
     };
   }
@@ -452,7 +459,7 @@ export function createLibrary(ports: LibraryPorts) {
               kept.set(id, product);
               return withPrices(shelf, id, product);
             },
-            (to) => movedFrom(mine, shelf, to),
+            (to) => movedFrom(mine, shelf, shown, to),
           );
           return entry ? { ...entry, vaultId: shelf.vault.id } : [];
         } catch {
@@ -1488,10 +1495,11 @@ export function createLibrary(ports: LibraryPorts) {
     const to = mine.shelves.find(({ vault }) => vault.id === movedTo?.vaultId);
     if (!from || !to || !movedTo) return 'changed';
     // 待つ間に、人やできることが変わっているかもしれない
-    if (!['follow', 'confirm'].includes(movedFrom(mine, from, movedTo).how)) return 'changed';
+    if (!['follow', 'confirm'].includes(movedFrom(mine, from, shown, movedTo).how))
+      return 'changed';
     const [source, target] = [placeOf(mine, from), placeOf(mine, to)];
     const carried = await carryOver(
-      ...([id, seen, placeFor(from), placeFor(to)] as const),
+      ...([id, seen, placeFor(from), placeFor(to), mine.shelves] as const),
       (left, productId, pending) =>
         store.transfer({ ...source, ...left }, { ...target, productId }, pending),
       (productId) => {
@@ -1508,20 +1516,25 @@ export function createLibrary(ports: LibraryPorts) {
 
   /**
    * 1 つの記録を、別の保管庫へ移す。画面に出している版だけを移す
+   * @param told 外れると知らせた対象の ID
    * @returns 移せたら null
    */
   async function moveOne(
     mine: Opened,
     { id, version, generation }: Pick<ProductEntry, 'id' | 'version' | 'generation'>,
     toVaultId: string,
+    told: ReadonlySet<string>,
   ): Promise<WriteProblem | null> {
     const from = mine.shelves.find((shelf) => shelf.products().has(id));
     const to = mine.shelves.find(({ vault }) => vault.id === toVaultId);
     if (mine !== opened || !from || !to || from === to) return 'trouble';
     if (!canChange(from)) return 'view-only';
     if (!canChange(to)) return 'destination-unavailable';
-    const sealed = await sealMove(from, to, { id, version, generation }, (found) =>
-      withShownQuotes(found, withPrices(from, id, found)),
+    const sealed = await sealMove(
+      { from, to, shelves: mine.shelves },
+      { id, version, generation },
+      told,
+      (found) => withShownQuotes(found, withPrices(from, id, found)),
     );
     if (typeof sealed === 'string') return sealed;
     const { product } = sealed;
@@ -1749,10 +1762,11 @@ export function createLibrary(ports: LibraryPorts) {
     const result = await write<Refusal>(
       accountId,
       id,
-      async (found, _shelved, { vault, checkedAt }) => {
+      async (found, _shelved, shelf) => {
+        const { vault, checkedAt } = shelf;
         const shown = found ?? { ...BLANK, id, contents: EMPTY };
         const latest = latestOf(shown);
-        let next = product;
+        let next: Product;
         if (hasUnread(shown) || (shown.pending && !latest) || latest?.status === 'newer') {
           return fail('locked');
         }
@@ -1779,6 +1793,13 @@ export function createLibrary(ports: LibraryPorts) {
           const refused = saveProblem(queued, product, start);
           return refused ? fail(refused) : { put: [queued] };
         } else if (start || shown.copy) return { status: 'gone' };
+        else {
+          // 消えていたものを登録し直すときは、保管庫が替わることがある
+          const products = shelf.products();
+          next = carryTargets(product, (target) =>
+            products.has(target) ? product.targets?.find((each) => each.id === target) : undefined,
+          );
+        }
         const queued = await enqueue(vault, shown, next);
         const refused = saveProblem(queued, next, theirs);
         return refused ? fail(refused) : { put: [queued] };
@@ -2085,7 +2106,7 @@ export function createLibrary(ports: LibraryPorts) {
       const to = mine?.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
       if (!mine || !from || !to) return 'trouble';
       const moved = await moveOut(
-        ...([id, seen, placeFor(from), placeFor(to)] as const),
+        ...([id, seen, placeFor(from), placeFor(to), mine.shelves] as const),
         (product) => withShownQuotes(product, withPrices(from, id, product)),
         (newId) => {
           readopt(mine, id, to, newId);
@@ -2112,10 +2133,11 @@ export function createLibrary(ports: LibraryPorts) {
     async move(entry: ProductEntry, toVaultId: string): Promise<WriteProblem | null> {
       const mine = opened;
       if (!mine) return 'trouble';
+      const told = new Set(cutTargets(state, entry, () => false, toVaultId).keys());
       if (entry.waiting) await send();
       const ready = readyToMove(entry);
       if (typeof ready === 'string') return ready;
-      const problem = await moveOne(mine, ready, toVaultId);
+      const problem = await moveOne(mine, ready, toVaultId, told);
       if (!problem) void sync({ fresh: true });
       return problem;
     },
@@ -2134,15 +2156,30 @@ export function createLibrary(ports: LibraryPorts) {
       let moved = 0;
       let problem: WriteProblem | null = null;
       let isStopped = !mine;
+      const moving = new Set(entries.map(({ vaultId, id }) => `${vaultId} ${id}`));
+      const isMoving = ({ vaultId, id }: ProductEntry) => moving.has(`${vaultId} ${id}`);
+      // 一緒に移すはずの対象が残るか、まだ届かなければ、切れると知らせていないので、契約も残す
+      const told = new Map(
+        entries.map((entry) => [
+          entry,
+          new Set(cutTargets(state, entry, isMoving, toVaultId).keys()),
+        ]),
+      );
       if (entries.some(({ waiting }) => waiting)) await send();
-      for (const entry of entries) {
+      // 対象を先に移す。契約と消耗品は、移した先の記録につなぎ直せる
+      const links = (entry: ProductEntry) => accepts(kindOf(entry.product), 'targets');
+      const ordered = [...entries.filter((each) => !links(each)), ...entries.filter(links)];
+      for (const entry of ordered) {
         if (isStopped || !mine || mine !== opened) {
           left.push(entry.id);
           problem ??= 'trouble';
           continue;
         }
         const ready = readyToMove(entry);
-        const failure = typeof ready === 'string' ? ready : await moveOne(mine, ready, toVaultId);
+        const failure =
+          typeof ready === 'string'
+            ? ready
+            : await moveOne(mine, ready, toVaultId, told.get(entry) ?? new Set());
         if (failure === null) {
           moved += 1;
           progress(moved);

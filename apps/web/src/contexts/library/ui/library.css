@@ -1719,6 +1719,11 @@
   font-size: 16px;
 }
 
+/* 番号の右の空いた所に触れて、電話をかけてしまわないように、文字の幅だけにする */
+.figures .site-link {
+  align-self: flex-start;
+}
+
 /* 「金額を直す」 */
 .current-price {
   display: flex;
@@ -1859,4 +1864,39 @@
   min-height: 44px;
   padding: 10px 0;
   cursor: pointer;
+}
+
+.target-choices,
+.still-running {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.share-names .find {
+  padding-inline: 0;
+}
+
+.share-names .find .icon {
+  left: 14px;
+}
+
+.target-choices li {
+  border-bottom: 1px solid var(--line);
+}
+
+.target-choices .check-row {
+  padding: 8px 0;
+}
+
+.rows .lost-target {
+  flex-wrap: wrap;
+}
+
+.still-running a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  overflow-wrap: anywhere;
 }

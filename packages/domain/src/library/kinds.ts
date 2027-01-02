@@ -9,6 +9,9 @@ type OptionalField =
   | 'place'
   | 'purchasedOn'
   | 'price'
+  /** 購入先と注文番号 */
+  | 'shop'
+  | 'orderNumber'
   | 'note'
   | 'siteUrl'
   | 'warranties'
@@ -16,6 +19,8 @@ type OptionalField =
   | 'links'
   | 'payments'
   | 'cancellation'
+  /** 契約と消耗品の、対象の製品・車・家・人 */
+  | 'targets'
   | 'disposal'
   /** 買った記録と、標準の量と、家にある量 */
   | 'purchases'
@@ -39,7 +44,7 @@ export interface KindRule {
 
 const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
 
-/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md・docs/assets.md・docs/stage-8.md)。登録・詳細・エージェントの道具が、同じものを使う */
+/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md・docs/assets.md・docs/stage-8.md・docs/contract-targets.md)。登録・詳細・エージェントの道具が、同じものを使う */
 export const KINDS = {
   product: {
     name: '製品',
@@ -50,6 +55,8 @@ export const KINDS = {
       'place',
       'purchasedOn',
       'price',
+      'shop',
+      'orderNumber',
       'siteUrl',
       'warranties',
       'disposal',
@@ -64,6 +71,8 @@ export const KINDS = {
       'model',
       'purchasedOn',
       'price',
+      'shop',
+      'orderNumber',
       'siteUrl',
       'warranties',
       'disposal',
@@ -80,7 +89,7 @@ export const KINDS = {
   },
   contract: {
     name: '契約',
-    fields: [...COMMON, 'siteUrl', 'cancellation', 'disposal'],
+    fields: [...COMMON, 'siteUrl', 'cancellation', 'targets', 'disposal'],
     documents: 'below-deadlines',
   },
   // 番号と画像の入る所を作らない。更新のメモも、メモと同じに扱う
@@ -88,7 +97,7 @@ export const KINDS = {
   // 続く支払いは入れない。払った額は、買った記録から求める (docs/supplies.md)
   supply: {
     name: '消耗品',
-    fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
+    fields: ['nickname', 'note', 'documents', 'links', 'targets', 'disposal', 'purchases'],
     documents: 'below-deadlines',
   },
   // 購入日と購入金額は入れない。持ち分にある (docs/assets.md)。エージェントには、決めた道具だけで見せる (agent の records.ts)

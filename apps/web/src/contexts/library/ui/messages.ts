@@ -112,6 +112,7 @@ import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
 /** 失敗の文。入力した値は入れない */
 export const PROBLEMS: Record<WriteProblem, string> = {
+  'target-not-arrived': '対象をまだ受け取っていません。少し待って、もう一度押してください。',
   unreachable: 'つながりませんでした。電波を確かめて、もう一度押してください。',
   'too-many-requests': '短い間に何度も送ったので、少し止めています。1 分ほど待ってください。',
   'daily-limit':
@@ -221,6 +222,8 @@ const MOVE_PROBLEMS: Partial<Record<WriteProblem, string>> = {
   unreachable: 'つながらないので、移せませんでした。つながっているときに、もう一度押してください。',
   unreadable:
     'このままでは、開けない記録になるので、移せません。記録を直してから、もう一度移してください。',
+  'target-not-arrived':
+    '対象が移した先にまだ見つからず、ひも付けが切れるので、移していません。対象を受け取り終わってから、もう一度移してください。',
   'too-many-products': '移す先は、登録できる数に達しています。',
   'storage-full': '保存できる量を超えるので、移せません。移したものは、あなたの分に数えます。',
   'file-storage-full':
@@ -368,6 +371,8 @@ export const ITEM_NAMES = {
   place: '設置場所',
   purchasedOn: '購入日',
   price: '購入価格',
+  shop: '購入先',
+  orderNumber: '注文番号',
   note: 'メモ',
   siteUrl: '公式サイト',
   disposedOn: '手放した日',
@@ -479,6 +484,7 @@ export const CONFLICT_NAMES = {
   dividend: '配当の予定',
   dividendLog: '入った配当',
   benefit: '株主優待',
+  target: '対象',
   picture: PICTURE_NAME,
 };
 
@@ -772,12 +778,14 @@ function warrantyText(warranty: Warranty): string {
     warranty.endsOn === undefined
       ? monthsText(warranty.months)
       : `${dateText(warranty.endsOn)}まで`;
-  const { name, maker, model } = warranty;
+  const { name, maker, model, covers, contact } = warranty;
   const device = name === undefined ? [] : [maker, model].filter((text) => text !== undefined);
   return (
     linesOf(
       `${warrantyName(warranty)} ${starts}${ends}`,
       device.length > 0 && oneLine(device.join(' ')),
+      covers !== undefined && `対象になるもの：${oneLine(covers)}`,
+      contact !== undefined && `連絡先：${oneLine(contact)}`,
     ) + noticeText(warranty.notice)
   );
 }
@@ -1188,6 +1196,7 @@ export function showsAmount(conflict: Conflict): boolean {
  * @param own その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
  * @param other もう片方の記録
  * @param hidesAmounts 金額を隠す
+ * @param targetName 対象の名前。渡さないか分からなければ、付いているかだけを出す
  */
 export function sideText(
   conflict: Conflict,
@@ -1195,6 +1204,7 @@ export function sideText(
   own: Named = {},
   other: Named = {},
   hidesAmounts = false,
+  targetName?: (id: string) => string | undefined,
 ): string {
   const amountText = hidesAmounts ? () => HIDDEN_AMOUNT : priceText;
   const countText = (text: string) => (hidesAmounts ? HIDDEN_COUNT : text);
@@ -1308,6 +1318,10 @@ export function sideText(
         ? benefitText(benefit, own.asset ?? other.asset, amountText, countText)
         : 'なし';
     }
+    case 'target': {
+      const target = conflict[side];
+      return target ? (targetName?.(target.id) ?? '付いている') : '付いていない';
+    }
     case 'schedule':
       return scheduleSummary(conflict[side]);
     case 'picture':
@@ -1372,6 +1386,7 @@ export function uncheckedText(product: Product | NewerProduct, only?: readonly s
       'dividend',
       'dividendLog',
       'benefit',
+      'target',
     ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));
@@ -1380,7 +1395,7 @@ export function uncheckedText(product: Product | NewerProduct, only?: readonly s
     return [
       left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
       gone > 0 &&
-        `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
+        `${item === 'link' || item === 'target' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
     ];
   });
   const rounds = keys.filter((key) => roundOfKey(key) !== undefined).length;

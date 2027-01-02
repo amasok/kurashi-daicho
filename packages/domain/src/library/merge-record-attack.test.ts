@@ -35,7 +35,7 @@ const ALL_KEYS = (products: readonly Product[]): string[] => [
 ];
 const json = (value: unknown) => (value === undefined ? 'undefined' : JSON.stringify(value));
 const listOf = (product: Product, item: ListItem) =>
-  (product[LISTS[item]] ?? []) as readonly Fields[];
+  (product[LISTS[item]] ?? []) as readonly unknown[] as readonly Fields[];
 
 const base = (): Product => {
   const { careLog = [], trades = [], ...rest } = without(everything, 'disposedOn', 'disposal');
@@ -110,30 +110,32 @@ function change(next: Random, product: Product, value: () => string): Product {
             ? { id: added, name: value() }
             : item === 'lot'
               ? { id: added, quantity: 1, holder: value() }
-              : item === 'dividend'
-                ? { id: added, amount: n(), month: 3, checkedAt: 1 }
-                : item === 'dividendLog'
-                  ? { id: added, on: date('2026-07-01'), amount: n() }
-                  : item === 'stockSplit'
-                    ? {
-                        ...{ id: added, on: date(`203${String(1 + next(8))}-10-01`) },
-                        ...{ from: 1, to: n() + 1 },
-                      }
-                    : item === 'benefit'
-                      ? { id: added, name: value(), kind: 'amount', months: [3], steps: [] }
-                      : item === 'trade'
-                        ? {
-                            ...{ id: added, lotId: careIdOf(98), on: date('2026-07-01') },
-                            ...{ kind: 'buy', quantity: 1, price: n() },
-                          }
-                        : {
-                            id: added,
-                            on: date('2026-07-01'),
-                            ...(item === 'stock'
-                              ? { quantity: 1, unit: value() }
-                              : { note: value() }),
-                            ...(item === 'careLog' && { taskId: careIdOf(99) }),
-                          };
+              : item === 'target'
+                ? { id: added }
+                : item === 'dividend'
+                  ? { id: added, amount: n(), month: 3, checkedAt: 1 }
+                  : item === 'dividendLog'
+                    ? { id: added, on: date('2026-07-01'), amount: n() }
+                    : item === 'stockSplit'
+                      ? {
+                          ...{ id: added, on: date(`203${String(1 + next(8))}-10-01`) },
+                          ...{ from: 1, to: n() + 1 },
+                        }
+                      : item === 'benefit'
+                        ? { id: added, name: value(), kind: 'amount', months: [3], steps: [] }
+                        : item === 'trade'
+                          ? {
+                              ...{ id: added, lotId: careIdOf(98), on: date('2026-07-01') },
+                              ...{ kind: 'buy', quantity: 1, price: n() },
+                            }
+                          : {
+                              id: added,
+                              on: date('2026-07-01'),
+                              ...(item === 'stock'
+                                ? { quantity: 1, unit: value() }
+                                : { note: value() }),
+                              ...(item === 'careLog' && { taskId: careIdOf(99) }),
+                            };
       return withList([...list, made]);
     }
     case 8:

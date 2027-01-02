@@ -40,6 +40,8 @@ const USES: Record<Exclude<keyof Product, 'format' | 'editedAt'>, Use> = {
   place: { value: '寝室', csv: true, search: '寝室' },
   purchasedOn: { value: day('2026-01-02'), csv: true, search: null },
   price: { value: 12_800, csv: true, search: null },
+  shop: { value: 'ほしぞら電器', csv: true, search: 'ほしぞら' },
+  orderNumber: { value: 'AB-0001', csv: true, search: 'ab0001' },
   note: { value: '引き出しの中', csv: true, search: '引き出し' },
   siteUrl: { value: 'https://example.com/rice', csv: true, search: 'example.com' },
   disposedOn: { value: day('2026-02-01'), csv: true, search: null },
@@ -137,6 +139,8 @@ const USES: Record<Exclude<keyof Product, 'format' | 'editedAt'>, Use> = {
     ...{ on: HELD, value: [{ id: id(2), on: day('2027-04-01'), from: 1, to: 2 }] },
     ...{ csv: true, search: null },
   },
+  // 名前は対象の記録にあるので、1 つの記録だけでは探せず、表にも出せない。JSON には ID が入る
+  targets: { on: { kind: 'contract' }, value: [{ id: id(1) }], csv: false, search: null },
   cancellation: {
     ...{ on: { kind: 'contract' }, value: { phone: '0000', note: '電話だけ' } },
     ...{ csv: false, search: null },

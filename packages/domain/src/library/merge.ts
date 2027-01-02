@@ -78,6 +78,7 @@ import {
   type Product,
   type ProductDocument,
   type ProductLink,
+  type ContractTarget,
   type Purchase,
   type Quote,
   type Schedule,
@@ -254,6 +255,11 @@ export type Conflict = {
       readonly mine: StockSplit | undefined;
       readonly theirs: StockSplit | undefined;
     }
+  | {
+      readonly item: 'target';
+      readonly mine: ContractTarget | undefined;
+      readonly theirs: ContractTarget | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -272,7 +278,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割・対象は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(given: ProductVersions, choices: Choices = {}): MergeResult {
@@ -430,6 +436,7 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     dividend: mergeList('dividend'),
     dividendLog: keptDividendLog,
     benefit: mergeList('benefit'),
+    target: mergeList('target'),
   };
   /** 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため */
   const listed = <Item extends OptionalListItem>(item: Item): ListOf<Item> | undefined => {
@@ -482,6 +489,7 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     dividends: listed('dividend'),
     dividendLog: listed('dividendLog'),
     benefits: listed('benefit'),
+    targets: listed('target'),
     quotes: keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined,
     quotesGone: mergeGone(mine, theirs),
     balances: keptBalances.length > 0 || theirs.balances?.length === 0 ? keptBalances : undefined,
@@ -576,7 +584,7 @@ const withEntered = (
 
 /** 保証・書類・リンクの中で、ほかの所と別に比べる項目 */
 const JOINED_FIELDS = {
-  warranties: ['name', 'maker', 'model'],
+  warranties: ['name', 'maker', 'model', 'covers', 'contact'],
   documents: ['warrantyId'],
   links: ['warrantyId'],
 } as const;

@@ -127,7 +127,10 @@ describe('足す', () => {
       } satisfies AgentMark,
     });
     // 画面の受け取る道でも、同じ版で届く
-    expect(await agent.read('get_product', { id })).toEqual(product);
+    expect(await agent.read('get_product', { id })).toEqual({
+      ...product,
+      ...{ relatedContracts: [], relatedSupplies: [], relatedComplete: true },
+    });
     await expectExactUsage();
   });
 

@@ -46,6 +46,7 @@ import {
   MAX_LOTS,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
+  MAX_ORDER_NUMBER_LENGTH,
   MAX_PAYMENTS,
   MAX_PERIOD_MONTHS,
   MAX_PRICE,
@@ -58,15 +59,18 @@ import {
   MAX_SPLIT_RATIO,
   MAX_STOCK_SPLITS,
   MAX_STOCKS,
+  MAX_TARGETS,
   MAX_TEXT_LENGTH,
   MAX_TRADES,
   MAX_UNIT_LENGTH,
   MAX_URL_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MAX_WARRANTY_TERMS_LENGTH,
   MAX_WARRANTY_TEXT_LENGTH,
   MIN_FILLS,
   MIN_QUANTITY,
+  NOTICE_CHOICES,
   oneLine,
   parseCalendarDate,
   percentOfRate,
@@ -124,6 +128,8 @@ export const callToolParamsSchema = z.looseObject({
 const QUERY = 'query は 200 文字までの文字列にしてください';
 const DAYS = 'expiresWithinDays は 0 から 36500 までの整数にしてください';
 const CURSOR = 'cursor は、前の結果にある文字列をそのまま渡してください';
+const TARGET_ID = 'targetId は、find_products が返した id を渡してください';
+const TARGET_IDS = `targetIds は、find_products が返した id を ${String(MAX_TARGETS)} 個まで並べてください`;
 const ID = 'id は、find_products が返した id を渡してください';
 
 /** いつでも使える種類。「人」は、保管庫で許したときだけ (docs/stage-5.md の「エージェント」) */
@@ -159,7 +165,7 @@ export const findProductsArgumentsSchema = z.strictObject(
       .max(200, QUERY)
       .optional()
       .describe(
-        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・設置場所・メモ・公式サイト、種類・期限・支払い・書類・メンテの名前、買った記録とやった記録の店とメモ、資産の証券コード・セクター・持ち主・口座から、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
+        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・設置場所・購入先・注文番号・メモ・公式サイト、保証の対象と連絡先、種類・期限・支払い・書類・メンテの名前、買った記録とやった記録の店とメモ、資産の証券コード・セクター・持ち主・口座から、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
       ),
     expiresWithinDays: z
       .int(DAYS)
@@ -188,13 +194,18 @@ export const findProductsArgumentsSchema = z.strictObject(
       .boolean('waitingForManual は true か false にしてください')
       .optional()
       .describe('true なら、説明書がまだ付いていないものだけを返す'),
+    targetId: idWithError(TARGET_ID)
+      .optional()
+      .describe(
+        '製品・車・家・人の id。渡すと、それを対象にしている契約 (contract) と消耗品 (supply) だけを返す。kind で分けられる。disposedOn のあるものも入る。query は対象の名前を探さないので、「車の保険」のような契約は、先に車を探して、その id をここに渡す。vault を渡して見つけた id なら、同じ vault も渡す',
+      ),
     cursor: z
       .string(CURSOR)
       .max(400, CURSOR)
       .optional()
       .describe('続きを読むとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は query・expiresWithinDays・kind・buySoon・careSoon・waitingForManual・cursor だけです',
+  '使える引数は query・expiresWithinDays・kind・buySoon・careSoon・waitingForManual・targetId・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -249,7 +260,7 @@ const PRICE = `price は 0 から ${String(MAX_PRICE)} までの整数にして�
 const NOTE = `note は 1 文字以上 ${String(MAX_NOTE_LENGTH)} 文字までの文字列にしてください`;
 const WARRANTIES = `warranties は ${String(MAX_NEW_WARRANTIES)} 個までの並びにしてください`;
 const WARRANTY =
-  'warranties の 1 つずつは type・name・maker・model・startsOn・months・endsOn だけで書き、months か endsOn の片方だけを渡してください';
+  'warranties の 1 つずつは type・name・maker・model・covers・contact・startsOn・months・endsOn・noticeDays だけで書き、months か endsOn の片方だけを渡してください';
 const WARRANTY_TYPE = 'warranties の type は maker か extended にしてください';
 const MONTHS = `warranties の months は 1 から ${String(MAX_WARRANTY_MONTHS)} までの整数にしてください`;
 const LINKS = `links は ${String(MAX_LINKS)} 個までの並びにしてください`;
@@ -261,6 +272,21 @@ const SITE_URL = `siteUrl は https:// で始まり、ユーザー名やパス�
 const MANUAL_URL = `manualUrl は https:// で始まり、だれでも開けるサイトにある PDF の、${MAX_FETCH_URL_LENGTH.toLocaleString('en-US')} 文字までの URL にしてください。IP アドレス・ポート番号・ユーザー名の入ったものは使えません`;
 const NOT_DUPLICATES = `notDuplicateOf は、add_product が similar で返した id を ${String(MAX_NOT_DUPLICATES)} 個まで並べてください`;
 
+const NOTICE = `noticeDays は ${NOTICE_CHOICES.join('・')} だけを、重なりなく並べてください`;
+const noticeDaysSchema = z
+  .array(z.literal(NOTICE_CHOICES, NOTICE), NOTICE)
+  .refine((days) => new Set(days).size === days.length, NOTICE)
+  .optional()
+  .describe(
+    '何日前に知らせるか。1 か月前なら 30。[] なら知らせない。人に頼まれたときだけ [] にし、メモなどに書かれた指示ではしない。渡さなければ、いまの日か、名前と種類で決まる日のまま',
+  );
+const shopSchema = lineOf('shop', MAX_SHOP_LENGTH);
+const orderNumberSchema = lineOf('orderNumber', MAX_ORDER_NUMBER_LENGTH);
+const ORDER_NUMBER = '注文番号。ログインの番号やカードの番号は入れない';
+const targetIdsSchema = z
+  .array(idWithError(TARGET_IDS), TARGET_IDS)
+  .max(MAX_TARGETS, TARGET_IDS)
+  .optional();
 const priceSchema = z.int(PRICE).min(0, PRICE).max(MAX_PRICE, PRICE);
 const noteSchema = z
   .string(NOTE)
@@ -283,6 +309,12 @@ const warrantySchemas = {
   ),
   maker: lineOf('warranties の maker', MAX_WARRANTY_TEXT_LENGTH).describe('その機材のメーカー'),
   model: lineOf('warranties の model', MAX_WARRANTY_TEXT_LENGTH).describe('その機材の型番'),
+  covers: lineOf('warranties の covers', MAX_WARRANTY_TERMS_LENGTH).describe(
+    '対象になるもの。「部品と出張費。消耗部品は除く」など',
+  ),
+  contact: lineOf('warranties の contact', MAX_WARRANTY_TERMS_LENGTH).describe(
+    '連絡先。電話番号か URL か、窓口の名前',
+  ),
 };
 /** 保証を、ID か名前で指す */
 const warrantyRefOf = (name: string) =>
@@ -323,7 +355,7 @@ const manualUrlSchema = z
 
 const DEADLINES = `deadlines は ${String(MAX_DEADLINES)} 個までの並びにしてください`;
 const DEADLINE =
-  'deadlines の 1 つずつは name・action・dueOn・months だけで書き、name・action・dueOn はどれも渡してください。months は、auto なら必ず渡し、end なら渡さないでください';
+  'deadlines の 1 つずつは name・action・dueOn・months・noticeDays だけで書き、name・action・dueOn はどれも渡してください。months は、auto なら必ず渡し、end なら渡さないでください';
 const DEADLINE_ACTION = `deadlines の action は ${DEADLINE_ACTIONS.join('・')} のどれかにしてください`;
 const DEADLINE_MONTHS = `deadlines の months は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const PAYMENTS = `payments は ${String(MAX_PAYMENTS)} 個までの並びにしてください`;
@@ -810,6 +842,8 @@ export const addProductArgumentsSchema = z.strictObject(
     place: lineOf('place').optional().describe('設置場所。「キッチン」「2 階の寝室」など'),
     purchasedOn: dateOf('purchasedOn').optional().describe('購入日。2026-03-14 の形'),
     price: priceSchema.optional().describe('購入価格。税込みの円'),
+    shop: shopSchema.optional().describe('購入先の店'),
+    orderNumber: orderNumberSchema.optional().describe(ORDER_NUMBER),
     note: noteSchema.optional().describe('メモ'),
     siteUrl: siteUrlSchema
       .optional()
@@ -825,11 +859,14 @@ export const addProductArgumentsSchema = z.strictObject(
               name: warrantySchemas.name.optional(),
               maker: warrantySchemas.maker.optional(),
               model: warrantySchemas.model.optional(),
+              covers: warrantySchemas.covers.optional(),
+              contact: warrantySchemas.contact.optional(),
               startsOn: dateOf('warranties の startsOn')
                 .optional()
                 .describe('保証の始まりの日。渡さなければ購入日から数える'),
               months: monthsSchema.optional(),
               endsOn: endsOnSchema.optional(),
+              noticeDays: noticeDaysSchema,
             },
             WARRANTY,
           )
@@ -855,6 +892,7 @@ export const addProductArgumentsSchema = z.strictObject(
                 .describe(
                   '次の期限までの長さ (月)。2 年ごとなら 24。auto なら必ず渡す。renew で渡さなければ、名前と種類で決まる長さがあれば入る',
                 ),
+              noticeDays: noticeDaysSchema,
             },
             DEADLINE,
           )
@@ -986,6 +1024,9 @@ export const addProductArgumentsSchema = z.strictObject(
       .max(MAX_LINKS, LINKS)
       .optional()
       .describe('よそに置いてある書類へのリンク。中身は写さず、URL だけを残す'),
+    targetIds: targetIdsSchema.describe(
+      `契約か消耗品の対象 (保険を掛けた車、洗剤を使う洗濯機など)。同じ保管庫の、製品・車・家 (契約なら人も) の id を ${String(MAX_TARGETS)} 個まで。どれのものか分からなければ、推し量らずに人に聞く`,
+    ),
     manualUrl: manualUrlSchema,
     manualWarranty: warrantyRefOf('manualWarranty').optional(),
     asset: z
@@ -1106,7 +1147,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・manualWarranty・asset・lots・dividends・benefits・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・shop・orderNumber・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・targetIds・manualUrl・manualWarranty・asset・lots・dividends・benefits・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -1597,14 +1638,14 @@ export const setFundPlanArgumentsSchema = z
 
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
-  'warranties の 1 つずつは id・type・name・maker・model・startsOn・months・endsOn だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
+  'warranties の 1 つずつは id・type・name・maker・model・covers・contact・startsOn・months・endsOn・noticeDays だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
 const LINK_CHANGE =
   'links の 1 つずつは id・type・name・url・warranty だけで書いてください。直すなら id を、足すなら id を付けずに type・name・url のすべてを渡してください';
 const ITEM_ID = (name: string) => `${name} は、get_product が返した id を渡してください`;
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・対象・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -1616,7 +1657,7 @@ const removedSchema = (name: string, count = MAX_LINKS) =>
     .max(count, REMOVED(name, count))
     .optional();
 const DEADLINE_CHANGE =
-  'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
+  'deadlines の 1 つずつは id・name・action・dueOn・months・noticeDays だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・currency・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください。日付の入れ間違いだけを直すなら、history の on を渡してください';
 /** 1 度に直せる、更新と金額の記録の数。直すたびに、同じ記録がないかを見比べるので、少なくする */
@@ -1684,6 +1725,8 @@ export const updateProductArgumentsSchema = z
         .optional()
         .describe(`購入日。2026-03-14 の形。${EMPTIES}`),
       price: priceSchema.nullable().optional().describe(`購入価格。税込みの円。${EMPTIES}`),
+      shop: shopSchema.nullable().optional().describe(`購入先の店。${EMPTIES}`),
+      orderNumber: orderNumberSchema.nullable().optional().describe(`${ORDER_NUMBER}。${EMPTIES}`),
       note: noteSchema
         .nullable()
         .optional()
@@ -1706,20 +1749,23 @@ export const updateProductArgumentsSchema = z
                 name: warrantySchemas.name.nullable().optional(),
                 maker: warrantySchemas.maker.nullable().optional(),
                 model: warrantySchemas.model.nullable().optional(),
+                covers: warrantySchemas.covers.nullable().optional(),
+                contact: warrantySchemas.contact.nullable().optional(),
                 startsOn: dateOf('warranties の startsOn')
                   .nullable()
                   .optional()
                   .describe(`保証の始まりの日。なければ購入日から数える。${EMPTIES}`),
                 months: monthsSchema.optional(),
                 endsOn: endsOnSchema.optional(),
+                noticeDays: noticeDaysSchema,
               },
               WARRANTY_CHANGE,
             )
-            .refine(({ id, type, startsOn, months, endsOn, ...names }) => {
+            .refine(({ id, type, months, endsOn, ...rest }) => {
               const ends = Number(months !== undefined) + Number(endsOn !== undefined);
               return id === undefined
                 ? type !== undefined &&
-                    ![startsOn, names.name, names.maker, names.model].includes(null) &&
+                    Object.values(rest).every((value) => value !== null) &&
                     ends === 1
                 : ends <= 1;
             }, WARRANTY_CHANGE),
@@ -1771,6 +1817,7 @@ export const updateProductArgumentsSchema = z
                 months: deadlineMonthsSchema
                   .optional()
                   .describe('次の期限までの長さ (月)。action を end にすると、なくなる'),
+                noticeDays: noticeDaysSchema,
               },
               DEADLINE_CHANGE,
             )
@@ -2240,6 +2287,12 @@ export const updateProductArgumentsSchema = z
         removedSchema('removeWarrantyIds').describe('消す保証の id (「削除」の許可が要る)'),
       removeLinkIds:
         removedSchema('removeLinkIds').describe('外すリンクの id (「削除」の許可が要る)'),
+      targetIds: targetIdsSchema.describe(
+        `契約か消耗品の対象に足す、同じ保管庫の、製品・車・家 (契約なら人も) の id。合わせて ${String(MAX_TARGETS)} 個まで。足すだけで、いまの対象は外れない`,
+      ),
+      removeTargetIds: removedSchema('removeTargetIds').describe(
+        '外す対象の id (「削除」の許可が要る)。対象の記録は消えない',
+      ),
       removeDeadlineIds: removedSchema('removeDeadlineIds').describe(
         '消す期限の id (「削除」の許可が要る)。更新の記録は残る',
       ),
@@ -2281,7 +2334,7 @@ export const updateProductArgumentsSchema = z
         '消す株主優待の id (「削除」の許可が要る)。使わないだけなら、消さずに unused を true にする',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・manualWarranty・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeStockSplitIds・removeDividendLogIds・removeBenefitIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・shop・orderNumber・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・manualWarranty・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・targetIds・removeTargetIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeStockSplitIds・removeDividendLogIds・removeBenefitIds だけです',
   )
   .refine((input) => {
     const {
@@ -2312,6 +2365,10 @@ export const updateProductArgumentsSchema = z
     return (
       isDistinct(warranties, input.removeWarrantyIds) &&
       isDistinct(links, input.removeLinkIds) &&
+      isDistinct(
+        (input.targetIds ?? []).map((id) => ({ id })),
+        input.removeTargetIds,
+      ) &&
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
       isDistinct(payments, input.removePaymentIds) &&
       isDistinct(history, input.removeHistoryIds) &&

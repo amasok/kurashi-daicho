@@ -40,10 +40,12 @@ const track = {
 const full = {
   ...{ format: 4, kind: 'contract', name: '架空のもの', nickname: '呼び名', maker: 'ほしぞら' },
   ...{ model: 'HZ-1', place: '棚', purchasedOn: day, price: 1000, note: 'メモ', siteUrl: url },
+  ...{ shop: 'ほしぞら電器', orderNumber: 'A-1' },
   disposedOn: day,
   warranties: [
     {
       ...{ id: id(11), type: 'maker', name: 'パネル', maker: 'ほしぞら', model: 'P-1' },
+      ...{ covers: '部品', contact: '窓口' },
       ...{ startsOn: day, months: 12, notice: [30] },
     },
   ],
@@ -170,6 +172,7 @@ const full = {
     },
   ],
   rounds: [{ id: careIdOf(41), plan: track, reinvest: track }],
+  targets: [{ id: id(81), kind: 'person' }],
   cancellation: { web: true, url, phone: '000-0000', fee: 'なし', note: 'メモ' },
   disposal: { how: 'sold', amount: 100, to: '架空の店', note: 'メモ' },
   schedule: {

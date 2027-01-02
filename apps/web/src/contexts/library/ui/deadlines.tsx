@@ -7,8 +7,9 @@ import {
   listSoon,
 } from '../application/lists.ts';
 import { shownVaultOf } from '../application/state.ts';
+import { namedWithTarget } from '../application/target-names.ts';
 import { ProductImage } from './jpeg.tsx';
-import { calledName, dateText, daysLeftText } from './messages.ts';
+import { dateText, daysLeftText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { TodayReminders } from './reminders.tsx';
 import { SoonFrame } from './soon.tsx';
@@ -94,7 +95,7 @@ export function DeadlinesPane({
 function Urgent({
   row: { entry, deadline },
   more,
-  pane: { navigation, vaultNameOf, selected, delivery },
+  pane: { state, navigation, vaultNameOf, selected, delivery },
 }: {
   row: DeadlineRow;
   more: number;
@@ -119,7 +120,7 @@ function Urgent({
               : 'そろそろ手続きが要ります'}
         </span>
         <strong>
-          {`${calledName(product)}の${oneLine(deadline.name)}\u3000`}
+          {`${namedWithTarget(entry, state.entries)}の${oneLine(deadline.name)}\u3000`}
           <span className="whole">{daysLeftText(deadline.daysLeft)}</span>
         </strong>
         <span>{[dateText(deadline.dueOn), vaultNameOf(entry)].filter(Boolean).join('\u3000')}</span>
@@ -133,7 +134,7 @@ function Urgent({
 
 function Row({
   row: { entry, deadline },
-  pane: { navigation, vaultNameOf, selected, delivery },
+  pane: { state, navigation, vaultNameOf, selected, delivery },
 }: {
   row: DeadlineRow;
   pane: TopPaneProps;
@@ -145,7 +146,7 @@ function Row({
       <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
         <ProductImage product={product} width={46} />
         <span className="item-text">
-          <strong>{calledName(product)}</strong>
+          <strong>{namedWithTarget(entry, state.entries)}</strong>
           <span>
             {`${oneLine(deadline.name)}\u3000`}
             <span className="whole">{dateText(deadline.dueOn)}</span>
