@@ -4,6 +4,7 @@ import {
   accepts,
   addedByAgent,
   type CalendarDate,
+  canBeTarget,
   type Cancellation,
   checkLink,
   dateInJapan,
@@ -223,7 +224,13 @@ export async function addProduct(
     }
 
     if (!sealed) {
-      const { targetIds: ids = [] } = input;
+      // 比べるために開いたばかりのものは、もう一度開かない (docs/stage-4.md の「CPU」)
+      const seen = new Set(
+        opened.flatMap(({ sealed: { id }, product }) =>
+          product && canBeTarget(product) ? [id] : [],
+        ),
+      );
+      const ids = (input.targetIds ?? []).filter((id) => !seen.has(id));
       const isKnown = await areTargetsKnown(products, session, keys, { ids }, at);
       if (isKnown === undefined) return refuse(await sessions.whyClosed(session, at));
       if (!isKnown) return refuse('unknown-target');

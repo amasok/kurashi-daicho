@@ -261,13 +261,13 @@ describe('同時の書き込み', () => {
 describe('大きさと、混ぜた呼び出し', () => {
   it('足す対象の合計が 1 回に開ける大きさを超えたら断り、1 つずつなら付く', async () => {
     const { add, editor, targetsIn } = await setUp();
-    // 1 つで 30 KB ほど
+    // 1 つで 30 KB ほど。add_product が比べるために開いた最後のページの分を除いても、超える数にする
     const links = Array.from({ length: 20 }, () => ({
       ...{ id: crypto.randomUUID(), type: 'other', name: '書類' },
       url: `https://example.com/${'a'.repeat(1400)}`,
     }));
     const big: string[] = [];
-    for (let index = 0; index < 5; index += 1) big.push(await add({ name: '大きい品', links }));
+    for (let index = 0; index < 8; index += 1) big.push(await add({ name: '大きい品', links }));
     const id = await add(CONTRACT);
     const before = await rows();
     const update = { id, version: 1, targetIds: big };
@@ -284,7 +284,7 @@ describe('大きさと、混ぜた呼び出し', () => {
     for (const [index, target] of big.entries()) {
       await editor.read('update_product', { id, version: index + 1, targetIds: [target] });
     }
-    expect(await targetsIn(id)).toHaveLength(5);
+    expect(await targetsIn(id)).toHaveLength(8);
   });
 
   it('1 つでも対象にできなければ、同じ呼び出しのほかの直しも外すのも書かない', async () => {

@@ -1,9 +1,10 @@
 // 契約を、製品・車・家にひも付ける (docs/contract-targets.md の「エージェント」)。値は架空のもの
 import { importVaultKey, recordKeyFromVaultKey } from '@torisetsu/crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sealCursor } from '../src/contexts/agent/application/cursor.ts';
 import type { AgentSession } from '../src/contexts/agent/application/ports.ts';
 import { count, OTHER_ALLOWED, register } from './support/client.ts';
+import { addShared, setUpShared } from './support/agent-shared.ts';
 import { Library } from './support/library.ts';
 import { addProduct, Agent, connect, openRecord, setUp as setUpAgent } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
@@ -277,6 +278,46 @@ describe('対象から契約を探す', () => {
     } while (cursor !== undefined);
     expect(found).toEqual(made);
     expect(pages).toBe(2);
+  });
+
+  it('共有の保管庫でも、案内どおりに続きを読める。vault を忘れても、契約がないとは読めない', async () => {
+    const { owner, vault, agent } = await setUpShared();
+    const car = await addShared(owner, CAR);
+    for (let index = 0; index < 41; index += 1) await addShared(owner, { name: '品' });
+    const contract = await addShared(owner, { ...CONTRACT, targets: [{ id: car }] });
+    const { relatedContracts, message } = await agent.read<Detail>('get_product', {
+      ...{ vault, id: car },
+    });
+    expect(relatedContracts).toEqual({ contracts: [], complete: false });
+    expect(message).toContain('同じ vault');
+    const first = await agent.read('find_products', { vault, targetId: car });
+    const { cursor } = first;
+    expect(first.products).toEqual([]);
+    const next = await agent.read('find_products', { vault, targetId: car, cursor });
+    expect(next.products.map(({ id }) => id)).toEqual([contract]);
+
+    const wrong = await agent.read('find_products', { targetId: car });
+    expect(wrong).toEqual({
+      products: [],
+      message: expect.stringContaining('同じ vault') as unknown,
+    });
+    // ない ID でも同じ答え
+    expect(await agent.read('find_products', { targetId: crypto.randomUUID() })).toEqual(wrong);
+  });
+
+  it('登録するときは、似たものと比べて開いた記録を、もう一度開かない', async () => {
+    const { editor, add } = await setUp();
+    const ids = [await add(CAR), await add({ name: '架空の給湯器' })];
+    const decrypt = vi.spyOn(crypto.subtle, 'decrypt');
+    const cost = async (input: object) => {
+      decrypt.mockClear();
+      expect((await editor.read<Written>('add_product', input)).added).toBe(true);
+      return decrypt.mock.calls.length;
+    };
+    const plain = await cost({ ...CONTRACT, name: '架空の保険' });
+    // 先に足した 1 つの分だけ増える
+    expect(await cost({ ...CONTRACT, targetIds: ids })).toBe(plain + 1);
+    decrypt.mockRestore();
   });
 
   it('ほかの条件と一緒に使える', async () => {

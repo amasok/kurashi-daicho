@@ -194,7 +194,7 @@ export const findProductsArgumentsSchema = z.strictObject(
     targetId: idWithError(TARGET_ID)
       .optional()
       .describe(
-        '製品・車・家の id。渡すと、それを対象にしている契約だけを返す。解約したもの (disposedOn のあるもの) も入る。query は対象の名前を探さないので、「車の保険」のような契約は、先に車を探して、その id をここに渡す',
+        '製品・車・家の id。渡すと、それを対象にしている契約だけを返す。解約したもの (disposedOn のあるもの) も入る。query は対象の名前を探さないので、「車の保険」のような契約は、先に車を探して、その id をここに渡す。vault を渡して見つけた id なら、同じ vault も渡す',
       ),
     cursor: z
       .string(CURSOR)
