@@ -25,6 +25,7 @@ import {
 } from '@torisetsu/domain/library';
 import { allRead } from './all-read.ts';
 import { compact } from './change-items.ts';
+import { areTargetsKnown } from './contract-targets.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import {
   type DeadlineToAdd,
@@ -99,6 +100,8 @@ export interface ProductToAdd
         readonly warranty?: string | undefined;
       })[]
     | undefined;
+  /** 契約の対象にする、製品・車・家の ID */
+  readonly targetIds?: readonly string[] | undefined;
   /** 説明書の PDF の URL */
   readonly manualUrl?: string | undefined;
   /** その説明書を結び付ける、`warranties` の名前 */
@@ -113,6 +116,8 @@ type Refusal =
   | 'unsupported-item'
   /** 結び付ける保証が、ないか、1 つに決まらない */
   | 'unknown-warranty'
+  /** 付ける対象が、使う保管庫の、消していない製品・車・家でない。どれが、なぜかは分けない */
+  | 'unknown-target'
   /** `manualUrl` のない `manualWarranty` */
   | 'manual-url-required'
   | AssetRefusal
@@ -217,6 +222,12 @@ export async function addProduct(
       return { status: 'unfinished', cursor: next, unreadable } as const;
     }
 
+    if (!sealed) {
+      const { targetIds: ids = [] } = input;
+      const isKnown = await areTargetsKnown(products, session, keys, { ids }, at);
+      if (isKnown === undefined) return refuse(await sessions.whyClosed(session, at));
+      if (!isKnown) return refuse('unknown-target');
+    }
     // 外を見に行くのは、書くと決まってから、1 度だけ
     sealed ??= await sealNew(session, token, keys, input, manuals, at, {
       usdSenOn: await ratesOnDates(rates, isUsd ? lots.map(({ boughtOn }) => boughtOn) : []),
@@ -312,6 +323,8 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     [input.stock?.quantity, input.stock?.unit, input.stock?.on],
     input.place,
     ...(input.manualWarranty === undefined ? [] : [{ manualWarranty: input.manualWarranty }]),
+    // 対象も、なければ前の版と同じ並びにする
+    ...(input.targetIds?.length ? [{ targetIds: [...input.targetIds].sort() }] : []),
     // 資産でなければ、前の版が渡した cursor と同じ並びにする
     ...(input.kind === 'asset' ? [assetQueryOf(input)] : []),
   ];
@@ -432,7 +445,8 @@ function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Produ
   const { name, nickname, maker, model, place, purchasedOn, price, note, siteUrl, ...items } = own;
   const { kind = 'product', deadlines, payments, standard, stock, ...others } = items;
   const { warranties: newWarranties, links: newLinks, care, vehicle, ...left } = others;
-  const { cancellation: howToCancel = {}, asset, lots, dividends, benefits, ...rest } = left;
+  const { cancellation: howToCancel = {}, targetIds = [], ...assets } = left;
+  const { asset, lots, dividends, benefits, ...rest } = assets;
   allRead(rest);
   const warranties = withIds(newWarranties);
   const links = (newLinks ?? []).flatMap(({ type, name: linkName, url, warranty, ...unread }) => {
@@ -454,6 +468,7 @@ function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Produ
     // 大きさは、暗号にした後に確かめる
     stocks: stock && [firstStock(stock, today, standard)],
     ...newCare({ care, vehicle }),
+    targets: targetIds.length > 0 ? [...new Set(targetIds)].map((id) => ({ id })) : undefined,
     cancellation: Object.keys(cancellation).length > 0 ? cancellation : undefined,
     documents: [],
     links:

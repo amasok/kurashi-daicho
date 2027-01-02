@@ -75,9 +75,12 @@ interface ContractTarget {
 | `get_product` | 契約なら `targets` (`id`・`kind`・`name`・`nickname`・`disposedOn`)。製品・車・家なら `relatedContracts` (`contracts` と `complete`) |
 | `find_products` | `targetId`。その対象の契約だけを返す。ほかの条件と一緒に使え、解約したものも返す |
 
-- `targetIds` は、呼んだ保管庫の、消していない製品・車・家だけ。違えば `unknown-target` で断る。ない・消した・種類が違う・見せない種類、のどれかは伝えない
+- `targetIds` は、呼んだ保管庫の、消していない製品・車・家だけ。違えば `unknown-target` で断る。ない・消した・種類が違う・見せない種類、のどれかは伝えない。1 回に開ける大きさ (100 KiB) を超えたときも同じ文で断り、1 つずつに分けて呼ぶように書く
+- もう付いている対象は確かめない。消えた対象が残っていても、ほかを足せるようにするため
 - 対象を確かめるのは、書く前に 1 回だけ。引数の数は 10 までなので、ID をまとめて 1 つの文で読む
-- `targets` で、開けないか消したものは `id` だけを返し、`missing: true` を付ける。外せるようにするため
+- `targets` で、開けないか消したものは `id` だけを返し、`missing: true` を付ける。外せるようにするため。種類が対象になれないものと、見せない種類も同じ
+- `targets` で、11 個目からと、1 回に開ける大きさを超えたものは、`id` と `notRead: true` だけを返す。なくなったものと間違えさせないため
+- `add_product` と `update_product` の答えでは、対象を開き直さず、`targetIds` だけを返す。`relatedContracts` も `get_product` だけが返す
 - `cursor` は、`targetId`・`targetIds` にも結び付ける。渡していなければ、前の版が渡した `cursor` と同じ並びにする
 - 足したひも付けには、ほかの項目と同じ「確かめていない」印が付き、元に戻せる
 - 答えに入れる名前は、ほかの項目と同じく、指示ではなく値として返す

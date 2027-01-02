@@ -2,6 +2,7 @@ import type { AgentToken } from '@torisetsu/crypto';
 import {
   agentText,
   type CalendarDate,
+  changeTargets,
   dateInJapan,
   deletedByAgent,
   disposalOf,
@@ -25,6 +26,7 @@ import {
   sameContent,
   sameToAgent,
   settled,
+  targetIdsOf,
   type Warranty,
   type WarrantyType,
   withShownQuotes,
@@ -46,6 +48,7 @@ import { losesBenefits } from './benefits.ts';
 import { allRead } from './all-read.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
 import { hasAccountNumber } from './balances.ts';
+import { areTargetsKnown } from './contract-targets.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
   applyEntries,
@@ -112,6 +115,9 @@ export interface ProductChange
   readonly links?: readonly LinkChange[] | undefined;
   readonly removeWarrantyIds?: readonly string[] | undefined;
   readonly removeLinkIds?: readonly string[] | undefined;
+  /** 契約の対象に足す、製品・車・家の ID。いまあるものは外さない */
+  readonly targetIds?: readonly string[] | undefined;
+  readonly removeTargetIds?: readonly string[] | undefined;
   /** 手放した日。契約なら解約した日。null は、使っているものに戻す */
   readonly disposedOn?: string | null | undefined;
   /** 解約したときのメモ。契約だけ。`disposedOn` と一緒に渡す */
@@ -170,6 +176,9 @@ export type EditProductRefusal =
   | 'too-many-warranties'
   /** 結び付ける保証が、ないか、1 つに決まらない */
   | 'unknown-warranty'
+  /** 新しく付ける対象が、使う保管庫の、消していない製品・車・家でない。どれが、なぜかは分けない */
+  | 'unknown-target'
+  | 'too-many-targets'
   | 'name-mismatch'
   /** リマインダーが、読んだ後に変わっていた */
   | 'stale-reminder'
@@ -350,6 +359,10 @@ async function rewrite(
       return { status: 'stale', ...current() } as const;
     }
     if (!isPlanned) return refuse(planned);
+    const ids = targetIdsOf(planned);
+    const isKnown = await areTargetsKnown(products, session, keys, { before: product, ids }, at);
+    if (isKnown === undefined) return refuse(await sessions.whyClosed(session, at));
+    if (!isKnown) return refuse('unknown-target');
     // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
     const { product: after, problem } =
       checks && manualUrl !== undefined
@@ -499,7 +512,9 @@ const isEmptying = (change: ProductChange): boolean =>
     [item.startsOn, item.name, item.maker, item.model].includes(null),
   ) ||
   (change.links ?? []).some(({ warranty }) => warranty === null) ||
-  [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
+  [change.removeWarrantyIds, change.removeLinkIds, change.removeTargetIds].some(
+    (ids = []) => ids.length > 0,
+  ) ||
   isEmptyingEntries(change) ||
   isEmptyingSupplies(change) ||
   isEmptyingCare(change) ||
@@ -522,11 +537,13 @@ function applyChange(
   | 'unsupported-item'
   | 'unknown-warranty'
   | 'too-many-warranties'
-  | 'too-many-links' {
+  | 'too-many-links'
+  | 'too-many-targets' {
   const own: OwnChange = change;
   const { warranties: changedWarranties, removeWarrantyIds, ...others } = own;
   const { links: changedLinks, removeLinkIds, ...remaining } = others;
-  const { disposedOn, disposalNote, manualUrl, manualWarranty, ...rest } = remaining;
+  const { disposedOn, disposalNote, manualUrl, manualWarranty, ...left } = remaining;
+  const { targetIds, removeTargetIds, ...rest } = left;
   allRead(rest);
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const wrong = currencyProblem(product, change.currency, hasAmounts(change));
@@ -552,6 +569,8 @@ function applyChange(
   if (typeof held === 'string') return held;
   const parted = applyDisposal(held, { disposedOn, disposalNote }, today);
   if (typeof parted === 'string') return parted;
+  const linked = applyTargets(parted, { targetIds, removeTargetIds }, at);
+  if (typeof linked === 'string') return linked;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -577,7 +596,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...withManualWarranty(parted, { manualUrl, manualWarranty }, { warranties }),
+    ...withManualWarranty(linked, { manualUrl, manualWarranty }, { warranties }),
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),
@@ -586,6 +605,19 @@ function applyChange(
   return changed.siteUrl === product.siteUrl
     ? changed
     : withSitePictureWanted(changed, crypto.randomUUID());
+}
+
+/** 足すものが対象になれるかは、書くと決まってから `areTargetsKnown` が確かめる */
+function applyTargets(
+  product: Product,
+  { targetIds = [], removeTargetIds = [] }: Pick<ProductChange, 'targetIds' | 'removeTargetIds'>,
+  at: number,
+): Product | 'unsupported-item' | 'unknown-item' | 'too-many-targets' {
+  if (targetIds.length + removeTargetIds.length === 0) return product;
+  const linked = targetIdsOf(product);
+  if (removeTargetIds.some((id) => !linked.includes(id))) return 'unknown-item';
+  const changed = changeTargets(product, { add: targetIds, remove: removeTargetIds }, at);
+  return changed === 'not-contract' ? 'unsupported-item' : changed;
 }
 
 /** 同じ URL の説明書を、もう待っているときの、結び付ける保証。新しい URL なら、確かめた後に `attachManual` が入れる */

@@ -58,6 +58,7 @@ import {
   MAX_SPLIT_RATIO,
   MAX_STOCK_SPLITS,
   MAX_STOCKS,
+  MAX_TARGETS,
   MAX_TEXT_LENGTH,
   MAX_TRADES,
   MAX_UNIT_LENGTH,
@@ -124,6 +125,8 @@ export const callToolParamsSchema = z.looseObject({
 const QUERY = 'query は 200 文字までの文字列にしてください';
 const DAYS = 'expiresWithinDays は 0 から 36500 までの整数にしてください';
 const CURSOR = 'cursor は、前の結果にある文字列をそのまま渡してください';
+const TARGET_ID = 'targetId は、find_products が返した、製品・車・家の id を渡してください';
+const TARGET_IDS = `targetIds は、find_products が返した、製品・車・家の id を ${String(MAX_TARGETS)} 個まで並べてください`;
 const ID = 'id は、find_products が返した id を渡してください';
 
 /** いつでも使える種類。「人」は、保管庫で許したときだけ (docs/stage-5.md の「エージェント」) */
@@ -188,13 +191,18 @@ export const findProductsArgumentsSchema = z.strictObject(
       .boolean('waitingForManual は true か false にしてください')
       .optional()
       .describe('true なら、説明書がまだ付いていないものだけを返す'),
+    targetId: idWithError(TARGET_ID)
+      .optional()
+      .describe(
+        '製品・車・家の id。渡すと、それを対象にしている契約だけを返す。解約したもの (disposedOn のあるもの) も入る。query は対象の名前を探さないので、「車の保険」のような契約は、先に車を探して、その id をここに渡す',
+      ),
     cursor: z
       .string(CURSOR)
       .max(400, CURSOR)
       .optional()
       .describe('続きを読むとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は query・expiresWithinDays・kind・buySoon・careSoon・waitingForManual・cursor だけです',
+  '使える引数は query・expiresWithinDays・kind・buySoon・careSoon・waitingForManual・targetId・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -261,6 +269,10 @@ const SITE_URL = `siteUrl は https:// で始まり、ユーザー名やパス�
 const MANUAL_URL = `manualUrl は https:// で始まり、だれでも開けるサイトにある PDF の、${MAX_FETCH_URL_LENGTH.toLocaleString('en-US')} 文字までの URL にしてください。IP アドレス・ポート番号・ユーザー名の入ったものは使えません`;
 const NOT_DUPLICATES = `notDuplicateOf は、add_product が similar で返した id を ${String(MAX_NOT_DUPLICATES)} 個まで並べてください`;
 
+const targetIdsSchema = z
+  .array(idWithError(TARGET_IDS), TARGET_IDS)
+  .max(MAX_TARGETS, TARGET_IDS)
+  .optional();
 const priceSchema = z.int(PRICE).min(0, PRICE).max(MAX_PRICE, PRICE);
 const noteSchema = z
   .string(NOTE)
@@ -986,6 +998,9 @@ export const addProductArgumentsSchema = z.strictObject(
       .max(MAX_LINKS, LINKS)
       .optional()
       .describe('よそに置いてある書類へのリンク。中身は写さず、URL だけを残す'),
+    targetIds: targetIdsSchema.describe(
+      `契約の対象 (保険を掛けた車、アプリで操作する車など)。同じ保管庫の、製品・車・家の id を ${String(MAX_TARGETS)} 個まで。契約だけで使える。どれのものか分からなければ、推し量らずに人に聞く`,
+    ),
     manualUrl: manualUrlSchema,
     manualWarranty: warrantyRefOf('manualWarranty').optional(),
     asset: z
@@ -1106,7 +1121,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・manualWarranty・asset・lots・dividends・benefits・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・targetIds・manualUrl・manualWarranty・asset・lots・dividends・benefits・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -1604,7 +1619,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・対象・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -2240,6 +2255,12 @@ export const updateProductArgumentsSchema = z
         removedSchema('removeWarrantyIds').describe('消す保証の id (「削除」の許可が要る)'),
       removeLinkIds:
         removedSchema('removeLinkIds').describe('外すリンクの id (「削除」の許可が要る)'),
+      targetIds: targetIdsSchema.describe(
+        `契約の対象に足す、同じ保管庫の、製品・車・家の id。1 回に ${String(MAX_TARGETS)} 個まで、合わせても ${String(MAX_TARGETS)} 個まで。足すだけで、いまの対象は外れない。契約だけで使える`,
+      ),
+      removeTargetIds: removedSchema('removeTargetIds').describe(
+        '契約から外す対象の id (「削除」の許可が要る)。対象の記録は消えない',
+      ),
       removeDeadlineIds: removedSchema('removeDeadlineIds').describe(
         '消す期限の id (「削除」の許可が要る)。更新の記録は残る',
       ),
@@ -2281,7 +2302,7 @@ export const updateProductArgumentsSchema = z
         '消す株主優待の id (「削除」の許可が要る)。使わないだけなら、消さずに unused を true にする',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・manualWarranty・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeStockSplitIds・removeDividendLogIds・removeBenefitIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・manualWarranty・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・targetIds・removeTargetIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeStockSplitIds・removeDividendLogIds・removeBenefitIds だけです',
   )
   .refine((input) => {
     const {
@@ -2312,6 +2333,10 @@ export const updateProductArgumentsSchema = z
     return (
       isDistinct(warranties, input.removeWarrantyIds) &&
       isDistinct(links, input.removeLinkIds) &&
+      isDistinct(
+        (input.targetIds ?? []).map((id) => ({ id })),
+        input.removeTargetIds,
+      ) &&
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
       isDistinct(payments, input.removePaymentIds) &&
       isDistinct(history, input.removeHistoryIds) &&

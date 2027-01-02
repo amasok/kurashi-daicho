@@ -183,11 +183,14 @@ describe('読む', () => {
     );
   });
 
-  it('前からある形の記録には、足した項目が出ない', async () => {
+  it('前からある形の記録には、関連する契約のほかに、足した項目が出ない', async () => {
     const { agent, register } = await setUp();
     const id = await register({});
     expect(Object.keys(await agent.read('get_product', { id })).sort()).toEqual(
-      ['documents', 'id', 'links', 'manual', 'name', 'picture', 'version', 'warranties'].sort(),
+      [
+        ...['documents', 'id', 'links', 'manual', 'name', 'picture', 'relatedContracts'],
+        ...['version', 'warranties'],
+      ].sort(),
     );
   });
 });

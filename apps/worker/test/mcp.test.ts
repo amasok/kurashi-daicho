@@ -324,6 +324,7 @@ describe('get_product', () => {
       links: [
         { id: link.id, type: 'receipt', name: 'レシート', url: 'https://drive.example.com/1' },
       ],
+      relatedContracts: { contracts: [], complete: true },
     });
     for (const hidden of [
       manual.id,
@@ -413,6 +414,7 @@ describe('引数の間違い', () => {
           buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
           careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
           waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
+          targetId: expect.objectContaining({ type: 'string' }) as unknown,
           cursor: expect.objectContaining({ type: 'string' }) as unknown,
         },
       }),

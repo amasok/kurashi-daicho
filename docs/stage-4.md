@@ -236,7 +236,7 @@
 | `record_stock` | 消耗品の、家にある量の記録を 1 つ足す | 追加 | `destructiveHint: false` |
 | `record_care` | 車か家の手入れをやった記録を 1 つ足す。やることがなければ、間隔を渡すと一緒に作る | 追加 | `destructiveHint: false` |
 | `record_fuel` | 車の給油を 1 つ足す | 追加 | `destructiveHint: false` |
-| `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
+| `update_product` | 渡した項目だけを直す | 追加 (空にすること、保証とリンクを消すこと、契約の対象を外すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `list_stale_assets` | 更新が要る資産だけを、まとめて返す。資産の道具は、どれも [assets.md](assets.md) の「エージェント」 | 追加 | `readOnlyHint` |
 | `update_prices` | 資産の値段だけを、1 回に 25 件まで書く。1 件がだめでも、ほかは書く | 追加 | `destructiveHint: true`、`idempotentHint` |
 | `update_assets` | 資産の値段・配当の予定・会社のことを、1 回に 1 件書く | 追加 (配当の回を減らすことは「削除」も) | `destructiveHint: true`、`idempotentHint` |
@@ -254,14 +254,14 @@
 
 | 道具 | 引数 |
 |---|---|
-| `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
+| `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`targetId` (その製品・車・家の契約だけ)、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (10 個まで)、`deadlines`、`payments` (ローンなら `loan` も。[stage-6.md](stage-6.md))、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (10 個まで)、`deadlines`、`payments` (ローンなら `loan` も。[stage-6.md](stage-6.md))、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`targetIds` (契約の対象。10 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` か `priceUnknown` の片方 (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
 | `record_fuel` | `id` か `name` の片方と、`price` か `quantity` の少なくとも片方 (必須)、`on`、`odometer`、`full` (満タンか)、`shop`、`note`、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。更新と金額の記録 (`history`) は、入れ間違いを 5 個まで直すだけで、消すのは `removeHistoryIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す。資産の `asset`・`lots`・`dividends`・`dividendLog`・`trades` は [assets.md](assets.md) の「エージェント」 |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。契約の対象は `targetIds` で足し、`removeTargetIds` で外す (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。更新と金額の記録 (`history`) は、入れ間違いを 5 個まで直すだけで、消すのは `removeHistoryIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す。資産の `asset`・`lots`・`dividends`・`dividendLog`・`trades` は [assets.md](assets.md) の「エージェント」 |
 | `list_stale_assets` | `cursor` |
 | `update_prices` | `prices` (25 件まで。中身は `id`・`price`・`priceOn`・`currency`・`priceChecked`) |
 | `update_assets` | `updates` (1 件だけ。中身は `id`・`price` と `priceOn`・`priceChecked`・`dates`・`dividends`・`payoutRatio`・`profile`) |
@@ -291,6 +291,7 @@
 - `get_product` は、保証とリンクの ID も返す。`update_product` で指すため。書類とリンクには、結び付けた保証の ID (`warrantyId`) も付ける。その保証が消えていれば付けない
 - 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・家にある量 (`stocks`)・抜けているかもしれない分 (`stockGap`)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
 - 車と家には、そろそろやること (`careSoon`。やることの ID・名前・目安の日) を付ける。`get_product` は、やること (`care`) と目安・最後にやった日、やった記録 (`careLog`。新しいものから 20 個)、車なら車両情報 (`vehicle`) も返す。計算は [care.md](care.md) の「目安の計算」。知らせる日 (`notice`) は、期限と同じく、返さず、変えさせない
+- `get_product` は、契約には対象 (`targets`)、製品・車・家には、それを対象にしている契約 (`relatedContracts`) を返す。決まりは [contract-targets.md](contract-targets.md) の「エージェント」
 - 書類は、種類・名前・ページ数だけ。ファイルの ID と鍵は、どの道具も返さない
 - リンク ([stage-3.md](stage-3.md) の「リンク」) は、`get_product` が種類・名前・URL を返す。URL を知っていれば開ける共有のリンクなら、エージェントも中身を読める。サーバーは、先のものを取りに行かない
 - 公式サイト (`siteUrl`) と、製品の写真の状態 (`picture`) は、`get_product` と書いた後の結果が返す。`picture` は `attached`・`found`・`failed`・`none` のどれか。ページの題名など、サイトに書いてある文字は返さない

@@ -192,6 +192,7 @@ export const hasUnsupported = (
         | 'benefits'
         | 'disposedOn'
         | 'disposalNote'
+        | 'targetIds'
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
@@ -206,6 +207,7 @@ export const hasUnsupported = (
   return (
     LIMITED_FIELDS.some((name) => isRefused(name, input[name])) ||
     isRefused('documents', manualUrl) ||
+    isRefused('targets', input.targetIds) ||
     [input.standard, input.purchases, input.stock, input.stocks].some((value) =>
       isRefused('purchases', value),
     ) ||
